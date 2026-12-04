@@ -1,0 +1,33 @@
+<svg width="71" height="12" viewBox="0 0 71 12" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g clip-path="url(#clip0_8_7)">
+<rect width="71" height="12" fill="#F8FAFC"/>
+<g clip-path="url(#clip1_8_7)">
+<rect width="18" height="12" fill="#F8FAFC"/>
+<path d="M2 7H1C0.447715 7 0 7.44772 0 8V11C0 11.5523 0.447715 12 1 12H2C2.55228 12 3 11.5523 3 11V8C3 7.44772 2.55228 7 2 7Z" fill="#0F172A"/>
+<path d="M7 4.5H6C5.44772 4.5 5 4.94772 5 5.5V11C5 11.5523 5.44772 12 6 12H7C7.55228 12 8 11.5523 8 11V5.5C8 4.94772 7.55228 4.5 7 4.5Z" fill="#0F172A"/>
+<path d="M12 2H11C10.4477 2 10 2.44772 10 3V11C10 11.5523 10.4477 12 11 12H12C12.5523 12 13 11.5523 13 11V3C13 2.44772 12.5523 2 12 2Z" fill="#0F172A"/>
+<path d="M17 0H16C15.4477 0 15 0.447715 15 1V11C15 11.5523 15.4477 12 16 12H17C17.5523 12 18 11.5523 18 11V1C18 0.447715 17.5523 0 17 0Z" fill="#0F172A"/>
+</g>
+<rect width="16" height="12" transform="translate(24)" fill="#F8FAFC"/>
+<path d="M32 10.8L34.4 7.9C33.75 7.35 32.91 7 32 7C31.09 7 30.25 7.35 29.6 7.9L32 10.8Z" fill="#0F172A"/>
+<path d="M32 3.6C29.95 3.6 28.08 4.35 26.65 5.6L28.1 7.35C29.15 6.45 30.5 5.9 32 5.9C33.5 5.9 34.85 6.45 35.9 7.35L37.35 5.6C35.92 4.35 34.05 3.6 32 3.6Z" fill="#0F172A"/>
+<path d="M32 0.200001C28.95 0.200001 26.15 1.35 24 3.3L25.45 5.05C27.2 3.4 29.5 2.4 32 2.4C34.5 2.4 36.8 3.4 38.55 5.05L40 3.3C37.85 1.35 35.05 0.200001 32 0.200001Z" fill="#0F172A"/>
+<g clip-path="url(#clip2_8_7)">
+<rect width="25" height="12" transform="translate(46)" fill="#F8FAFC"/>
+<path d="M49.5 0.5H64.5C66.1569 0.5 67.5 1.84315 67.5 3.5V8.5C67.5 10.1569 66.1569 11.5 64.5 11.5H49.5C47.8431 11.5 46.5 10.1569 46.5 8.5V3.5C46.5 1.84315 47.8431 0.5 49.5 0.5Z" stroke="#0F172A" stroke-opacity="0.4"/>
+<path d="M64.5 2H49.5C48.6716 2 48 2.67157 48 3.5V8.5C48 9.32843 48.6716 10 49.5 10H64.5C65.3284 10 66 9.32843 66 8.5V3.5C66 2.67157 65.3284 2 64.5 2Z" fill="#0F172A"/>
+<path d="M69.5 4V8C70.6 7.7 71 6.9 71 6C71 5.1 70.6 4.3 69.5 4Z" fill="#0F172A" fill-opacity="0.4"/>
+</g>
+</g>
+<defs>
+<clipPath id="clip0_8_7">
+<rect width="71" height="12" fill="white"/>
+</clipPath>
+<clipPath id="clip1_8_7">
+<rect width="18" height="12" fill="white"/>
+</clipPath>
+<clipPath id="clip2_8_7">
+<rect width="25" height="12" fill="white" transform="translate(46)"/>
+</clipPath>
+</defs>
+</svg>
