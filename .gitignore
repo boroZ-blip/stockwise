@@ -58,3 +58,6 @@ supabase/.temp
 /.cloud-attachments/
 /.freebuff/
 /.mcp.json
+
+.vercel
+.env*
