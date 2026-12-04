@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+
+import { isProtectedPath, safeRedirectPath } from "@/lib/auth/routes";
+
+describe("isProtectedPath", () => {
+  it("protects the dashboard and its children", () => {
+    expect(isProtectedPath("/dashboard")).toBe(true);
+    expect(isProtectedPath("/dashboard/products")).toBe(true);
+  });
+
+  it("leaves public pages open", () => {
+    expect(isProtectedPath("/login")).toBe(false);
+    expect(isProtectedPath("/unauthorized")).toBe(false);
+    expect(isProtectedPath("/")).toBe(false);
+  });
+
+  it("does not treat a lookalike prefix as protected", () => {
+    expect(isProtectedPath("/dashboardish")).toBe(false);
+  });
+});
+
+describe("safeRedirectPath", () => {
+  it("keeps a same-origin path", () => {
+    expect(safeRedirectPath("/dashboard/products")).toBe("/dashboard/products");
+  });
+
+  it("rejects absolute URLs and protocol-relative paths", () => {
+    expect(safeRedirectPath("https://evil.example")).toBe("/dashboard");
+    expect(safeRedirectPath("//evil.example")).toBe("/dashboard");
+  });
+
+  it("never loops back to the login page", () => {
+    expect(safeRedirectPath("/login")).toBe("/dashboard");
+  });
+
+  it("falls back for empty values", () => {
+    expect(safeRedirectPath(undefined)).toBe("/dashboard");
+    expect(safeRedirectPath("")).toBe("/dashboard");
+  });
+});

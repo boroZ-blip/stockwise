@@ -1,0 +1,9 @@
+-- Stockwise local seed (optional).
+--
+-- The approved reference data is applied by migration 20261204130600, so this
+-- file only exists for `supabase db reset` workflows. It deliberately creates
+-- no test users: accounts are provisioned through scripts/seed-test-users.mjs
+-- using the Supabase Auth admin API.
+--
+-- No local Supabase stack is used in this project; `supabase start` is out of
+-- scope. Real values never belong in this file.
