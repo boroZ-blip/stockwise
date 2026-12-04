@@ -3,42 +3,37 @@ import type { InputHTMLAttributes } from "react";
 type InputProps = InputHTMLAttributes<HTMLInputElement> & {
   label: string;
   hint?: string;
-  error?: string;
+  /** A01 draws both fields in sw/error when sign-in fails. */
+  invalid?: boolean;
 };
 
-export function Input({ label, hint, error, id, className = "", ...props }: InputProps) {
+export function Input({ label, hint, invalid = false, id, className = "", ...props }: InputProps) {
   const inputId = id ?? props.name;
-  const describedBy = [hint ? `${inputId}-hint` : null, error ? `${inputId}-error` : null]
-    .filter(Boolean)
-    .join(" ");
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={inputId} className="text-sm font-medium text-ink">
+    <div>
+      <label htmlFor={inputId} className="block text-sm font-medium leading-5 text-body">
         {label}
       </label>
       <input
         id={inputId}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy || undefined}
+        aria-invalid={invalid ? true : undefined}
+        aria-describedby={hint ? `${inputId}-hint` : undefined}
         className={[
-          "min-h-12 w-full rounded-xl border bg-surface px-3 text-base text-ink",
-          "placeholder:text-muted/70",
-          error ? "border-danger" : "border-line",
+          // Measured from A01/A02: the field box is 48 px high, radius 12,
+          // 1 px border and a 14 px inset.
+          "mt-1 h-12 w-full rounded-xl border bg-surface px-3.5 text-base text-ink",
+          "placeholder:text-muted",
+          invalid ? "border-danger" : "border-line",
           className,
         ]
           .join(" ")
           .trim()}
         {...props}
       />
-      {hint && !error ? (
-        <p id={`${inputId}-hint`} className="text-xs text-muted">
+      {hint ? (
+        <p id={`${inputId}-hint`} className="mt-4 text-sm leading-5 text-body">
           {hint}
-        </p>
-      ) : null}
-      {error ? (
-        <p id={`${inputId}-error`} className="text-xs font-medium text-danger">
-          {error}
         </p>
       ) : null}
     </div>

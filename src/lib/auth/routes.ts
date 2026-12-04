@@ -1,12 +1,12 @@
 /**
  * Route protection map.
  *
- * `/dashboard` is the only authenticated area in Phase 1. Anything added under
- * it inherits protection from both the proxy and the server-side checks in
- * `src/lib/auth/session.ts`.
+ * Every authenticated section is listed here. The proxy only redirects
+ * anonymous visitors; role authorization is re-checked on the server in each
+ * page (`requireAccount` + `can`) and independently by PostgreSQL RLS.
  */
 
-export const PROTECTED_PREFIXES = ["/dashboard"] as const;
+export const PROTECTED_PREFIXES = ["/dashboard", "/inventory", "/pos", "/reports", "/more"] as const;
 
 export function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(

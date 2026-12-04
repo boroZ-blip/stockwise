@@ -1,18 +1,35 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens measured from the approved Figma file.
+ * Source: design-reference/figma/metadata/DESIGN_TOKENS.md
+ *
+ * Names are the implementation's semantic aliases; the values are the Figma
+ * `sw/*` variables. Literal tints (chip, warning/success/info/error soft) are
+ * the deliberate mappings documented in DESIGN_TOKENS.md §1.2.
+ */
 @theme {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 
-  --color-shell: #f5f7f6;
-  --color-surface: #ffffff;
-  --color-ink: #14201c;
-  --color-muted: #5b6b64;
-  --color-line: #dde5e1;
-  --color-brand: #0f6f4f;
-  --color-brand-strong: #0a5239;
-  --color-brand-soft: #e6f3ec;
-  --color-danger: #b42318;
-  --color-danger-soft: #fdecea;
+  --color-shell: #f8fafc; /* sw/background */
+  --color-surface: #ffffff; /* sw/surface */
+  --color-ink: #0f172a; /* sw/text */
+  --color-body: #475569; /* sw/text-secondary */
+  --color-muted: #64748b; /* sw/text-muted */
+  --color-chevron: #94a3b8; /* sw/chevron */
+  --color-line: #e2e8f0; /* sw/border */
+  --color-brand: #2563eb; /* sw/primary */
+  --color-brand-strong: #1d4ed8; /* sw/primary-dark */
+  --color-brand-soft: #eff6ff; /* info tint */
+  --color-chip: #f1f5f9; /* neutral chip / input tint */
+  --color-success: #16a34a; /* sw/success */
+  --color-success-soft: #f0fdf4; /* success tint */
+  --color-warning: #d97706; /* sw/warning */
+  --color-warning-soft: #fef3c7; /* warning tint */
+  --color-info: #0284c7; /* sw/info */
+  --color-info-soft: #e0f2fe; /* info tint */
+  --color-danger: #dc2626; /* sw/error */
+  --color-danger-soft: #fef2f2; /* error tint */
 }
 
 @layer base {
@@ -26,7 +43,7 @@
     font-family: var(--font-sans);
   }
 
-  /* Touch-friendly focus ring that stays visible on both light surfaces. */
+  /* Touch-friendly focus ring that stays visible on every surface. */
   :focus-visible {
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;

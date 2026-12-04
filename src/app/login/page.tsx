@@ -10,6 +10,13 @@ export const metadata: Metadata = {
   title: "Sign in",
 };
 
+/**
+ * A01 — Login.
+ *
+ * Layout, type, colours, field geometry and the error treatment follow
+ * design-reference/figma/screenshots/a01-login.png. The screen is centred in a
+ * 390 px column so the mobile composition is preserved on wider screens.
+ */
 export default async function LoginPage({
   searchParams,
 }: {
@@ -21,29 +28,23 @@ export default async function LoginPage({
   const { next } = await searchParams;
 
   return (
-    <main className="flex min-h-dvh flex-col justify-center bg-shell px-4 py-10">
-      <div className="mx-auto w-full max-w-sm">
-        <div className="mb-6 flex flex-col gap-1">
-          <span className="inline-flex size-11 items-center justify-center rounded-2xl bg-brand text-lg font-bold text-white">
-            S
-          </span>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight text-ink">Stockwise</h1>
-          <p className="text-sm text-muted">Inventory and point of sale. Sign in with your staff account.</p>
-        </div>
-
-        <div className="rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(20,32,28,0.05)]">
-          <LoginForm next={safeRedirectPath(next, "")} />
-        </div>
-
-        <p className="mt-4 text-center text-xs leading-relaxed text-muted">
-          Accounts are created by the Owner or Manager. There is no self-registration.
-          <br />
-          Lost access? Ask the Owner to reset your password or{" "}
-          <Link href="/unauthorized" className="font-medium text-brand underline-offset-2 hover:underline">
-            read about access
-          </Link>
-          .
+    <main className="mx-auto flex min-h-dvh w-full max-w-[390px] flex-col justify-center bg-shell px-4 py-10 sm:border-x sm:border-line">
+      <div className="text-center">
+        <h1 className="text-[28px] font-bold leading-tight text-ink">Stockwise</h1>
+        <p className="mt-2 text-base leading-6 text-body">
+          Inventory &amp; POS for small retail businesses
         </p>
+      </div>
+
+      <div className="mt-16">
+        <LoginForm next={safeRedirectPath(next, "")} />
+
+        <Link
+          href="/access-recovery"
+          className="mt-10 block text-center text-sm font-semibold text-brand"
+        >
+          Forgot password?
+        </Link>
       </div>
     </main>
   );

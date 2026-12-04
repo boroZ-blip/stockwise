@@ -3,16 +3,18 @@
 import { useActionState } from "react";
 
 import { signIn, type LoginState } from "@/app/login/actions";
+import { AlertIcon } from "@/components/figma-icons";
 import { Input } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 
-const initialState: LoginState = { error: null };
+const initialState: LoginState = { error: null, email: "" };
 
 export function LoginForm({ next }: { next?: string }) {
   const [state, formAction] = useActionState(signIn, initialState);
+  const invalid = Boolean(state.error);
 
   return (
-    <form action={formAction} className="flex flex-col gap-4" noValidate>
+    <form action={formAction} className="flex flex-col gap-5" noValidate>
       <input type="hidden" name="next" value={next ?? ""} />
 
       <Input
@@ -21,8 +23,9 @@ export function LoginForm({ next }: { next?: string }) {
         type="email"
         autoComplete="email"
         inputMode="email"
+        defaultValue={state.email}
         required
-        placeholder="you@business.com"
+        invalid={invalid}
       />
 
       <Input
@@ -31,17 +34,21 @@ export function LoginForm({ next }: { next?: string }) {
         type="password"
         autoComplete="current-password"
         required
-        placeholder="Your password"
+        invalid={invalid}
       />
 
       {state.error ? (
-        <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft px-3 py-2 text-sm text-danger">
-          {state.error}
+        <p
+          role="alert"
+          className="flex items-start gap-2 text-sm font-medium leading-5 text-danger"
+        >
+          <AlertIcon className="mt-px size-[18px] shrink-0" />
+          <span>{state.error}</span>
         </p>
       ) : null}
 
       <SubmitButton pendingLabel="Signing in…" className="w-full">
-        Sign in
+        Sign In
       </SubmitButton>
     </form>
   );

@@ -1,85 +1,153 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import type { ComponentType, SVGProps } from "react";
 
 import { AppShell } from "@/components/app-shell";
-import { iconFor } from "@/components/icons";
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
-import { navigationFor } from "@/lib/auth/roles";
+import {
+  ChecklistIcon,
+  PackageIcon,
+  PlusIcon,
+  ReceiptIcon,
+  WarningIcon,
+} from "@/components/figma-icons";
+import { can, type Permission } from "@/lib/auth/roles";
 import { requireAccount } from "@/lib/auth/session";
 
 export const metadata: Metadata = {
   title: "Dashboard",
 };
 
-const ROLE_SCOPE: Record<string, string> = {
-  Owner: "Full access to every module, including approvals, user management and the audit log.",
-  Manager: "Full access to administrative and sensitive functions, including approvals.",
-  Cashier: "Point of sale, sales recording and the product information needed to serve customers.",
-  "Inventory Staff": "Product records, stock movements and stock counting. Price and cost changes need Owner or Manager authorization.",
+type QuickAction = {
+  href: string;
+  label: string;
+  permission: Permission;
+  filled: boolean;
+  Icon: ComponentType<SVGProps<SVGSVGElement>>;
 };
 
+/**
+ * The three quick actions drawn in D01. Each one is shown only when the signed-in
+ * role holds the matching approved permission, and each links to a section that
+ * states its Phase 2 status or shows the access restriction (FR-012, FR-013,
+ * FR-033, FR-034). No action is a dead control.
+ */
+const QUICK_ACTIONS: readonly QuickAction[] = [
+  { href: "/pos", label: "New Sale", permission: "sale.record", filled: true, Icon: PlusIcon },
+  { href: "/inventory", label: "Add Stock", permission: "stock.record", filled: false, Icon: PlusIcon },
+  {
+    href: "/inventory",
+    label: "Inventory Count",
+    permission: "stock.count",
+    filled: false,
+    Icon: ChecklistIcon,
+  },
+];
+
+/**
+ * D01 — Dashboard.
+ *
+ * The single shared dashboard from the design, with its Attention, Inventory,
+ * Today's Sales and Quick Actions sections. The business modules that would fill
+ * those sections are not built yet, so every metric is an honest placeholder
+ * rather than an invented figure. The D01 "Sync Complete" chip is a global
+ * offline-sync state that does not exist yet; its slot carries the signed-in
+ * role instead (documented in FIGMA_VS_IMPLEMENTATION_REVIEW.md).
+ */
 export default async function DashboardPage() {
   const account = await requireAccount();
-  const modules = navigationFor(account.role);
+  const quickActions = QUICK_ACTIONS.filter((action) => can(account.role, action.permission));
 
   return (
     <AppShell
-      account={account}
-      title={`Good to see you, ${account.fullName.split(" ")[0]}`}
-      subtitle="Stockwise Phase 1 foundation. Business modules are not built yet."
+      title="Good morning"
+      subtitle={"Here's your business overview"}
+      action={
+        <span className="mt-1 inline-flex h-8 shrink-0 items-center rounded-full bg-chip px-3 text-xs font-medium text-body">
+          {account.role}
+        </span>
+      }
     >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Card title="Your access" description={`Signed in as ${account.email}`}>
-          <div className="flex flex-col gap-2">
-            <Badge tone="brand">{account.role}</Badge>
-            <p className="text-sm text-muted">{ROLE_SCOPE[account.role]}</p>
+      <section aria-labelledby="attention-heading">
+        <h2 id="attention-heading" className="text-lg font-semibold leading-6 text-ink">
+          Attention
+        </h2>
+
+        <div className="mt-3 flex items-center gap-3 rounded-xl border border-line bg-surface p-4">
+          <WarningIcon className="size-6 shrink-0 text-warning" />
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-semibold leading-5 text-ink">Low stock</p>
+            <p className="mt-0.5 text-sm leading-5 text-body">No stock data yet (Phase 2).</p>
           </div>
-        </Card>
+          <Link href="/inventory" className="shrink-0 text-base font-medium text-brand">
+            View
+          </Link>
+        </div>
+      </section>
 
-        <Card title="Modules available to your role" description="Everything below ships in later phases.">
-          {modules.length === 0 ? (
-            <EmptyState
-              title="No modules assigned"
-              description="This account has no module permissions yet. Ask the Owner to review the assigned role."
-            />
-          ) : (
-            <ul className="flex flex-col divide-y divide-line">
-              {modules.map((item) => {
-                const Icon = iconFor(item.href);
-                return (
-                  <li key={item.href} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
-                    <span className="mt-0.5 text-brand">
-                      <Icon />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium text-ink">{item.label}</span>
-                      <span className="block text-xs text-muted">{item.description}</span>
-                    </span>
-                    <Badge tone="warning">Phase 2+</Badge>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
-      </div>
+      <section aria-labelledby="inventory-heading" className="mt-5">
+        <h2 id="inventory-heading" className="text-lg font-semibold leading-6 text-ink">
+          Inventory
+        </h2>
 
-      <div className="mt-3 grid gap-3">
-        <Card title="Inventory" description="Read directly from the Stockwise database — nothing recorded yet.">
-          <EmptyState
-            title="No products recorded"
-            description="Products, stock movements, counts and low-stock levels will appear here once Phase 2 module work is approved. No placeholder figures are shown."
-          />
-        </Card>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <div className="rounded-xl border border-line bg-surface p-4">
+            <div className="flex justify-end">
+              <PackageIcon />
+            </div>
+            <p className="mt-1 text-sm leading-5 text-body">Current Products</p>
+            <p className="mt-1 text-[28px] font-bold leading-7 text-muted">—</p>
+          </div>
 
-        <Card title="Sales" description="Point of sale, payments and receipts.">
-          <EmptyState
-            title="No sales recorded"
-            description="The POS workflow, payments and receipts are implemented in a later phase. Phase 1 deliberately ships no synthetic sales data."
-          />
-        </Card>
-      </div>
+          <div className="rounded-xl border border-line bg-surface p-4">
+            <div className="flex justify-end">
+              <span className="inline-flex h-[26px] items-center rounded-full bg-chip px-2.5 text-[10px] font-medium leading-none text-body">
+                Phase 2
+              </span>
+            </div>
+            <p className="mt-1 text-sm leading-5 text-body">Low Stock</p>
+            <p className="mt-1 text-[28px] font-bold leading-7 text-muted">—</p>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="sales-heading" className="mt-5">
+        <h2 id="sales-heading" className="text-lg font-semibold leading-6 text-ink">
+          Today&apos;s Sales
+        </h2>
+
+        <div className="mt-3 rounded-xl border border-line bg-surface p-4">
+          <p className="text-sm leading-5 text-body">Today&apos;s Sales</p>
+          <p className="mt-1 text-[28px] font-bold leading-8 text-ink">—</p>
+          <p className="mt-1 flex items-center gap-2 text-sm leading-5 text-body">
+            <span>No transactions recorded yet</span>
+            <ReceiptIcon className="size-4 text-brand" />
+          </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="quick-actions-heading" className="mt-5">
+        <h2 id="quick-actions-heading" className="text-lg font-semibold leading-6 text-ink">
+          Quick Actions
+        </h2>
+
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {quickActions.map((action) => (
+            <Link
+              key={action.label}
+              href={action.href}
+              className={[
+                "inline-flex min-h-[72px] items-center justify-center gap-1.5 rounded-xl px-2 text-base font-semibold transition-colors",
+                action.filled
+                  ? "bg-brand text-white hover:bg-brand-strong"
+                  : "border border-brand bg-surface text-brand hover:bg-brand-soft",
+              ].join(" ")}
+            >
+              <action.Icon />
+              <span>{action.label}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
     </AppShell>
   );
 }

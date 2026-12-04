@@ -6,7 +6,7 @@ import { z } from "zod";
 import { safeRedirectPath } from "@/lib/auth/routes";
 import { createClient } from "@/lib/supabase/server";
 
-export type LoginState = { error: string | null };
+export type LoginState = { error: string | null; email: string };
 
 const credentialsSchema = z.object({
   email: z.string().trim().min(1).email(),
@@ -15,6 +15,9 @@ const credentialsSchema = z.object({
 });
 
 export async function signIn(_prevState: LoginState, formData: FormData): Promise<LoginState> {
+  const submittedEmail = formData.get("email");
+  const emailValue = typeof submittedEmail === "string" ? submittedEmail : "";
+
   const parsed = credentialsSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
@@ -22,7 +25,7 @@ export async function signIn(_prevState: LoginState, formData: FormData): Promis
   });
 
   if (!parsed.success) {
-    return { error: "Enter a valid email address and your password." };
+    return { error: "Enter your email address and password.", email: emailValue.trim() };
   }
 
   const supabase = await createClient();
@@ -33,7 +36,9 @@ export async function signIn(_prevState: LoginState, formData: FormData): Promis
 
   if (error) {
     // Deliberately generic: never reveal whether the account exists.
-    return { error: "Those credentials were not accepted. Check your details and try again." };
+    // A01 draws this row as the failed-sign-in state with the email retained.
+    // The password is intentionally not returned to the client.
+    return { error: "Invalid email or password.", email: parsed.data.email };
   }
 
   redirect(safeRedirectPath(parsed.data.next));

@@ -8,14 +8,23 @@ describe("isProtectedPath", () => {
     expect(isProtectedPath("/dashboard/products")).toBe(true);
   });
 
+  it("protects every authenticated section reached from the five tabs", () => {
+    for (const path of ["/inventory", "/pos", "/reports", "/more"]) {
+      expect(isProtectedPath(path)).toBe(true);
+    }
+  });
+
   it("leaves public pages open", () => {
     expect(isProtectedPath("/login")).toBe(false);
+    expect(isProtectedPath("/access-recovery")).toBe(false);
     expect(isProtectedPath("/unauthorized")).toBe(false);
     expect(isProtectedPath("/")).toBe(false);
   });
 
   it("does not treat a lookalike prefix as protected", () => {
     expect(isProtectedPath("/dashboardish")).toBe(false);
+    expect(isProtectedPath("/inventoryish")).toBe(false);
+    expect(isProtectedPath("/moreish")).toBe(false);
   });
 });
 

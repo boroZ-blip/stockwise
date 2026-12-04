@@ -108,32 +108,33 @@ export const PERMISSION_NOTES: ReadonlyArray<{ area: string; status: "unresolved
   },
 ];
 
-export type NavItem = {
+export type NavTab = {
+  /** Label drawn under the icon in the Figma `Bottom Navigation`. */
   label: string;
   href: string;
-  description: string;
-  permission: Permission;
-  /** Phase 1 ships the shell only; planned modules are clearly marked. */
-  planned: boolean;
+  /** Name used in access-restriction copy. */
+  section: string;
+  /** null for sections every authenticated role may open (Dashboard, More). */
+  permission: Permission | null;
 };
 
-const NAV_CATALOGUE: readonly NavItem[] = [
-  { label: "Point of sale", href: "/pos", description: "Record a sale and take payment", permission: "sale.record", planned: true },
-  { label: "Products", href: "/products", description: "Products, variants and prices", permission: "product.view", planned: true },
-  { label: "Stock movements", href: "/stock-movements", description: "Received, damaged, missing and adjusted stock", permission: "stock.record", planned: true },
-  { label: "Stock counts", href: "/inventory-counts", description: "Count sessions and discrepancies", permission: "stock.count", planned: true },
-  { label: "Approvals", href: "/approvals", description: "Sensitive actions awaiting authorization", permission: "inventory.adjust", planned: true },
-  { label: "Reports", href: "/reports", description: "Inventory, daily sales and best sellers", permission: "report.view", planned: true },
-  { label: "Users", href: "/settings/users", description: "Accounts, roles and deactivation", permission: "user.manage", planned: true },
-  { label: "Audit log", href: "/audit-log", description: "Who performed or authorized each action", permission: "audit.view", planned: true },
-  { label: "AI assistant", href: "/assistant", description: "Chat guidance and proposed sales", permission: "ai.chat.use", planned: true },
-];
+/**
+ * The approved five-tab bottom navigation (project owner decision, Phase 1.5).
+ *
+ * The same five tabs are rendered for every authenticated role, in this order.
+ * No tab is removed, hidden, filtered or reordered by role. What changes is the
+ * destination: a section the role may not use renders the in-app restriction
+ * message, while the server gate and RLS keep the underlying data closed.
+ */
+export const NAV_TABS = [
+  { label: "Dashboard", href: "/dashboard", section: "Dashboard", permission: null },
+  { label: "Inventory", href: "/inventory", section: "Inventory", permission: "product.view" },
+  { label: "POS", href: "/pos", section: "Point of Sale", permission: "sale.record" },
+  { label: "Reports", href: "/reports", section: "Reports", permission: "report.view" },
+  { label: "More", href: "/more", section: "More", permission: null },
+] as const satisfies readonly NavTab[];
 
-export function navigationFor(role: Role): NavItem[] {
-  return NAV_CATALOGUE.filter((item) => can(role, item.permission));
-}
-
-/** Up to four destinations shown in the mobile bottom bar. */
-export function primaryNavigationFor(role: Role): NavItem[] {
-  return navigationFor(role).slice(0, 4);
+/** Whether the role may open a tab's section. Visibility itself is never role-based. */
+export function canAccessTab(role: Role, tab: NavTab): boolean {
+  return tab.permission === null || can(role, tab.permission);
 }

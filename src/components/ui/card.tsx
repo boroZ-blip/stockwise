@@ -14,12 +14,14 @@ export function Card({
   className?: string;
 }) {
   return (
-    <section className={`rounded-2xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(20,32,28,0.04)] ${className}`.trim()}>
+    <section
+      className={`rounded-xl border border-line bg-surface p-4 ${className}`.trim()}
+    >
       {(title || action) && (
         <header className="mb-3 flex items-start justify-between gap-3">
           <div>
             {title ? <h2 className="text-base font-semibold text-ink">{title}</h2> : null}
-            {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
+            {description ? <p className="mt-1 text-sm text-body">{description}</p> : null}
           </div>
           {action}
         </header>
