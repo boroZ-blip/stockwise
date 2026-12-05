@@ -33,7 +33,7 @@ export function AppNav() {
   return (
     <nav
       aria-label="Main"
-      className="sticky bottom-0 z-20 mt-auto border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]"
+      className="z-20 shrink-0 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]"
     >
       <ul className="grid grid-cols-5">
         {NAV_TABS.map((tab) => {
@@ -46,7 +46,12 @@ export function AppNav() {
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
                 className={[
-                  "flex h-[79px] flex-col items-center justify-center gap-1",
+                  // The tabs are flush with the edge of the 390 px column, so a
+                  // ring drawn outside the box loses its outer segments to the
+                  // column/viewport edge. Offsetting it inwards keeps the whole
+                  // indicator visible without insetting the tab geometry
+                  // (Stage 2.1).
+                  "flex h-[79px] flex-col items-center justify-center gap-1 focus-visible:outline-offset-[-2px]",
                   active ? "text-brand" : "text-muted",
                 ].join(" ")}
               >

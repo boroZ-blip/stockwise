@@ -48,4 +48,13 @@
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
   }
+
+  /*
+   * An invalid field keeps the error colour while focused (VQ-07). Only the
+   * colour changes: the 2 px ring and 2 px offset are untouched, so keyboard
+   * users still get an equally visible focus indicator.
+   */
+  [aria-invalid="true"]:focus-visible {
+    outline-color: var(--color-danger);
+  }
 }

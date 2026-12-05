@@ -79,7 +79,7 @@ export default async function MorePage() {
       <form action={signOut} className="mt-6">
         <button
           type="submit"
-          className="inline-flex min-h-14 w-full items-center justify-center rounded-xl border border-danger bg-surface px-4 text-base font-semibold text-danger transition-colors hover:bg-danger-soft"
+          className="inline-flex min-h-[52px] w-full items-center justify-center rounded-xl border border-danger bg-surface px-4 text-base font-semibold text-danger transition-colors hover:bg-danger-soft"
         >
           Sign Out
         </button>
