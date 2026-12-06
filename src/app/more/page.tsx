@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { signOut } from "@/app/login/actions";
 import { AppShell } from "@/components/app-shell";
@@ -55,6 +56,37 @@ export default async function MorePage() {
             {account.email}
           </p>
         </div>
+      </section>
+
+      {/*
+        Stockwise AI entry point. The approved AI page has no documented
+        navigation and the Settings entry frame is reference-only, so the entry
+        lives here rather than altering the approved Settings screen.
+      */}
+      <section aria-labelledby="ai-heading" className="mt-6">
+        <h2 id="ai-heading" className="text-lg font-semibold leading-6 text-ink">
+          Stockwise AI
+        </h2>
+
+        <Link
+          href="/ai"
+          className="mt-3 flex items-center gap-3 rounded-xl border border-line bg-surface p-4"
+        >
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand text-sm font-bold text-white">
+            AI
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-base font-semibold leading-5 text-ink">
+              Ask about stock and sales
+            </span>
+            <span className="mt-0.5 block text-sm leading-5 text-body">
+              Summaries, low-stock checks, and reorder suggestions from your permitted records.
+            </span>
+          </span>
+          <span aria-hidden="true" className="shrink-0 text-base text-brand">
+            →
+          </span>
+        </Link>
       </section>
 
       <section aria-labelledby="workspace-heading" className="mt-6">
