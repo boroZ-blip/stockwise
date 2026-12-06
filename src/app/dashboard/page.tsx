@@ -36,7 +36,7 @@ type QuickAction = {
  */
 const QUICK_ACTIONS: readonly QuickAction[] = [
   { href: "/pos", label: "New Sale", permission: "sale.record", filled: true, Icon: PlusIcon },
-  { href: "/inventory/movements", label: "Add Stock", permission: "stock.record", filled: false, Icon: PlusIcon },
+  { href: "/inventory/movements/new", label: "Add Stock", permission: "stock.record", filled: false, Icon: PlusIcon },
   {
     href: "/inventory",
     label: "Inventory Count",
