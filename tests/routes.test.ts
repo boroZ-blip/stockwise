@@ -9,7 +9,7 @@ describe("isProtectedPath", () => {
   });
 
   it("protects every authenticated section reached from the five tabs", () => {
-    for (const path of ["/inventory", "/pos", "/reports", "/more"]) {
+    for (const path of ["/inventory", "/pos", "/reports", "/more", "/ai"]) {
       expect(isProtectedPath(path)).toBe(true);
     }
   });

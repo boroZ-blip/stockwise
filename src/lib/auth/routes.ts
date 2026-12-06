@@ -6,7 +6,14 @@
  * page (`requireAccount` + `can`) and independently by PostgreSQL RLS.
  */
 
-export const PROTECTED_PREFIXES = ["/dashboard", "/inventory", "/pos", "/reports", "/more"] as const;
+export const PROTECTED_PREFIXES = [
+  "/dashboard",
+  "/inventory",
+  "/pos",
+  "/reports",
+  "/more",
+  "/ai",
+] as const;
 
 export function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(
