@@ -33,6 +33,86 @@ if (!url || !anonKey || !serviceKey || !password) {
   process.exit(1);
 }
 
+// ---------------------------------------------------------------- helpers (S-1.4 hardening)
+// These are pure functions imported by tests/verify-phase1.test.ts; the live run
+// below uses the same code paths, so unit tests cover production behavior.
+
+/** One unique identifier per run; embedded in every probe name. */
+export function generateRunId() {
+  const stamp = new Date().toISOString().replace(/[^0-9]/g, "").slice(0, 14);
+  return `${stamp}-${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, "0")}`;
+}
+
+/** Probe names carry the run id so orphans from other runs are never touched. */
+export function probeNames(runId) {
+  return {
+    product: `RLS probe product ${runId}`,
+    session: `RLS probe conversation ${runId}`,
+  };
+}
+
+/**
+ * Secret-key header construction (S-1.4 D-4). New Supabase secret keys are not
+ * JWTs and must be sent on the `apikey` header only: the platform rejects a
+ * non-JWT on `Authorization: Bearer` with `Invalid JWT`.
+ */
+export function buildSecretHeaders(secretKey) {
+  return { apikey: secretKey, Accept: "application/openapi+json" };
+}
+
+/**
+ * Cleanup plan: only records this run successfully created (captured PKs).
+ * Returns an ordered list of { label, run } descriptors; execution and error
+ * reporting live in runCleanup().
+ */
+export function planCleanup(created) {
+  const steps = [];
+  if (created.productId != null) {
+    steps.push({ label: `product probe ${created.productId}`, kind: "product", id: created.productId });
+  }
+  if (created.sessionId != null) {
+    // Session-scoped message delete: the session was created fresh by this run
+    // (W9) and the only other message attempt (W10, cross-user) is expected to
+    // be denied, so no unrelated message can exist in it. See S1.3 §2 D-3.
+    steps.push({ label: `chat messages in session ${created.sessionId}`, kind: "chat_messages_by_session", id: created.sessionId });
+    steps.push({ label: `chat session ${created.sessionId}`, kind: "session", id: created.sessionId });
+  }
+  return steps;
+}
+
+/**
+ * Execute cleanup steps, collecting (never throwing) per-step errors so one
+ * failure cannot mask the others and the original test failure is preserved.
+ */
+export async function runCleanup(admin, created) {
+  const failures = [];
+  for (const step of planCleanup(created)) {
+    try {
+      let result;
+      if (step.kind === "product") result = await admin.from("product").delete().eq("product_id", step.id);
+      else if (step.kind === "chat_messages_by_session") result = await admin.from("chat_message").delete().eq("session_id", step.id);
+      else result = await admin.from("chat_session").delete().eq("session_id", step.id);
+      const error = result?.error ?? null;
+      if (error) failures.push({ label: step.label, message: error.message ?? String(error) });
+    } catch (error) {
+      failures.push({ label: step.label, message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+  return failures;
+}
+
+/** Count this run's own probe products (run-scoped, never the whole table). */
+export async function countRunProbes(admin, runId) {
+  const { count } = await admin.from("product").select("product_id", { count: "exact", head: true }).like("product_name", `RLS probe product ${runId}`);
+  return count ?? 0;
+}
+
+/** Detect orphaned probes from previous/interrupted runs (for stop-and-report). */
+export async function findOrphanedProbes(admin) {
+  const { data, error } = await admin.from("product").select("product_id, product_name").like("product_name", "RLS probe product %");
+  return { orphans: error ? [] : (data ?? []), error: error ?? null };
+}
+
 const EXPECTED_TABLES = [
   "role", "user_account", "user_device", "product", "payment_method", "sale",
   "sale_line_item", "receipt", "payment", "stock_movement", "inventory_count",
@@ -60,13 +140,21 @@ function isPermissionDenied(error) {
   return error.code === "42501" || error.code === "42P01" || /permission denied|row-level security/i.test(error.message);
 }
 
-async function main() {
+async function runChecks(names, created) {
+  // ------------------------------------------------- orphaned probe pre-check
+  // Orphans from interrupted previous runs are reported and stop the run —
+  // they are never deleted automatically (S-1.4 D-2).
+  const { orphans, error: orphanError } = await findOrphanedProbes(admin);
+  record("no orphaned probe records from previous runs", !orphanError && orphans.length === 0,
+    orphanError ? orphanError.message : orphans.length ? `orphan ids: ${orphans.map((o) => o.product_id).join(", ")}` : "");
+  if (orphanError || orphans.length > 0) throw new Error("Aborted: orphaned probe records detected (see previous line)");
+
   // ------------------------------------------------------------------ schema
   // Introspection only: the anon role deliberately has no table privileges, so
   // the public OpenAPI spec is empty by design. Use the server key to read the
   // schema definition (no data is read).
   const specResponse = await fetch(`${url}/rest/v1/`, {
-    headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, Accept: "application/openapi+json" },
+    headers: buildSecretHeaders(serviceKey),
   });
   const spec = await specResponse.json();
   const schemas = spec.definitions ?? spec.components?.schemas ?? {};
@@ -147,12 +235,13 @@ async function main() {
   // ------------------------------------------------- inventory staff product
   const { data: createdProduct, error: inventoryInsertError } = await inventory
     .from("product")
-    .insert({ product_name: "RLS probe product", brand_name: "Test", variant: "one", selling_price: "10.00", cost: "5.00", recorded_quantity: 5, low_stock_level: 2 })
+    .insert({ product_name: names.product, brand_name: "Test", variant: "one", selling_price: "10.00", cost: "5.00", recorded_quantity: 5, low_stock_level: 2 })
     .select("product_id")
     .single();
   record("Inventory Staff can create a product (FR-013)", !inventoryInsertError, inventoryInsertError?.message ?? `id ${createdProduct?.product_id}`);
 
   const productId = createdProduct?.product_id;
+  if (productId != null) created.productId = productId;
 
   if (productId) {
     const { error: staffPriceError } = await inventory
@@ -164,7 +253,7 @@ async function main() {
 
     const { error: staffNameError } = await inventory
       .from("product")
-      .update({ product_name: "RLS probe renamed" })
+      .update({ product_name: `${names.product} renamed` })
       .eq("product_id", productId);
     record("Inventory Staff can edit non-price product fields", !staffNameError, staffNameError?.message ?? "update accepted");
 
@@ -184,7 +273,7 @@ async function main() {
   // --------------------------------------------------------- chat isolation
   const { error: sessionError } = await cashier
     .from("chat_session")
-    .insert({ user_id: null, started_at: new Date().toISOString(), session_title: "RLS probe conversation" })
+    .insert({ user_id: null, started_at: new Date().toISOString(), session_title: names.session })
     .select("session_id")
     .single();
   record("Cashier cannot open a chat session for someone else", isPermissionDenied(sessionError),
@@ -193,10 +282,11 @@ async function main() {
   const cashierId = (await cashier.auth.getUser()).data.user?.id;
   const { data: ownSession, error: ownSessionError } = await cashier
     .from("chat_session")
-    .insert({ user_id: cashierId, started_at: new Date().toISOString(), session_title: "RLS probe conversation" })
+    .insert({ user_id: cashierId, started_at: new Date().toISOString(), session_title: names.session })
     .select("session_id")
     .single();
   record("Cashier can create its own chat session", !ownSessionError, ownSessionError?.message ?? `id ${ownSession?.session_id}`);
+  if (ownSession?.session_id != null) created.sessionId = ownSession.session_id;
 
   if (ownSession?.session_id) {
     const { data: ownerSessions } = await owner.from("chat_session").select("session_id");
@@ -220,14 +310,32 @@ async function main() {
   record("anonymous requests cannot read products", Boolean(anonError) || (anonProducts ?? []).length === 0,
     anonError ? anonError.code ?? anonError.message : `${(anonProducts ?? []).length} rows`);
 
-  // ---------------------------------------------------------------- cleanup
-  if (productId) await admin.from("product").delete().eq("product_id", productId);
-  if (ownSession?.session_id) {
-    await admin.from("chat_message").delete().eq("session_id", ownSession.session_id);
-    await admin.from("chat_session").delete().eq("session_id", ownSession.session_id);
+  // (Cleanup runs in main()'s finally — S-1.4 D-1 — so it executes even when
+  // a check above throws.)
+}
+
+async function main() {
+  const runId = generateRunId();
+  const names = probeNames(runId);
+  const created = {};
+  let primaryError = null;
+  try {
+    await runChecks(names, created);
+  } catch (error) {
+    primaryError = error;
+    console.error("Verification aborted:", error.message);
+  } finally {
+    // Cleanup: only this run's captured PKs; failures are reported, never
+    // swallowed, and never mask the original failure (S-1.4 D-1).
+    if (primaryError) record("verification run completed", false, primaryError.message);
+    const cleanupFailures = await runCleanup(admin, created);
+    for (const failure of cleanupFailures) {
+      record(`cleanup failed: ${failure.label}`, false, failure.message);
+    }
+    const leftover = await countRunProbes(admin, runId);
+    record("probe data cleaned up", leftover === 0 && cleanupFailures.length === 0,
+      leftover !== 0 ? `${leftover} run probe row(s) remain` : cleanupFailures.length ? "cleanup errors above" : "");
   }
-  const { count: leftoverProducts } = await admin.from("product").select("product_id", { count: "exact", head: true });
-  record("probe data cleaned up", (leftoverProducts ?? 0) === 0, `${leftoverProducts ?? 0} product rows remain`);
 
   const failures = results.filter((entry) => !entry.ok);
   console.log(`\n${results.length - failures.length}/${results.length} checks passed.`);
@@ -238,7 +346,12 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error("Verification aborted:", error.message);
-  process.exit(1);
-});
+// Run only when executed directly (keeps helpers importable by unit tests).
+import { pathToFileURL } from "node:url";
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) {
+  main().catch((error) => {
+    console.error("Verification aborted:", error.message);
+    process.exit(1);
+  });
+}

@@ -146,6 +146,14 @@ export const ChecklistIcon = (props: IconProps) => (
   </FigmaIcon>
 );
 
+/* Product search — icon-search.svg (20×20, 1.67 stroke) */
+export const SearchIcon = (props: IconProps) => (
+  <FigmaIcon viewBox="0 0 20 20" strokeWidth={1.66667} className="size-5" {...props}>
+    <path d="M15.8333 9.16667C15.8333 12.8486 12.8486 15.8333 9.16667 15.8333C5.48477 15.8333 2.5 12.8486 2.5 9.16667C2.5 5.48477 5.48477 2.5 9.16667 2.5C12.8486 2.5 15.8333 5.48477 15.8333 9.16667Z" />
+    <path d="M17.5 17.5L13.9167 13.9167" />
+  </FigmaIcon>
+);
+
 /* Back navigation — icon-chevron-left.svg (24×24) */
 export const ChevronLeftIcon = (props: IconProps) => (
   <FigmaIcon viewBox="0 0 24 24" {...props}>
