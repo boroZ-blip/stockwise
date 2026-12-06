@@ -10,6 +10,7 @@ import {
   mapSaleError,
   parseClientReference,
   parseSaleResult,
+  parseSubmittedSaleLines,
   type SaleError,
   type SaleResult,
 } from "@/lib/pos/sale";
@@ -48,20 +49,21 @@ export async function completeSale(
     return { status: "invalid", kind: "invalid", message: "This checkout attempt is missing its reference. Start a new checkout." };
   }
 
-  let lines: unknown;
+  let rawLines: unknown;
   try {
-    lines = JSON.parse(field("lines"));
+    rawLines = JSON.parse(field("lines"));
   } catch {
     return { status: "invalid", kind: "invalid", message: "Some sale details are invalid. Review the cart and try again." };
   }
-  if (!Array.isArray(lines)) {
+  const lines = parseSubmittedSaleLines(rawLines);
+  if (!lines) {
     return { status: "invalid", kind: "invalid", message: "Some sale details are invalid. Review the cart and try again." };
   }
 
   const paymentMethodId = Number(field("paymentMethodId"));
   const amountReceived = Number(field("amountReceived"));
   const params = buildSaleParams(
-    lines as Parameters<typeof buildSaleParams>[0],
+    lines,
     {
       paymentMethodId,
       amountReceived,

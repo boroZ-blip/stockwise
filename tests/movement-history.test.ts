@@ -15,13 +15,15 @@ const mocks = vi.hoisted(() => ({
   rows: [] as unknown[],
   orders: [] as Array<[string, { ascending: boolean }]>,
   eqs: [] as Array<[string, unknown]>,
+  selects: [] as string[],
+  rpcCalls: [] as Array<{ fn: string; args: unknown }>,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: () => {
       const chain: Record<string, unknown> = {
-        select: () => chain,
+        select: (cols: string) => { mocks.selects.push(cols); return chain; },
         eq: (col: string, val: unknown) => { mocks.eqs.push([col, val]); return chain; },
         order: (col: string, opts: { ascending: boolean }) => { mocks.orders.push([col, opts]); return chain; },
         limit: () => chain,
@@ -29,6 +31,13 @@ vi.mock("@/lib/supabase/server", () => ({
         then: (resolve: (v: unknown) => void) => resolve({ data: mocks.rows, error: null }),
       };
       return chain;
+    },
+    rpc: (fn: string, args: unknown) => {
+      mocks.rpcCalls.push({ fn, args });
+      return Promise.resolve({
+        data: { product_name: "Vape Device X", variant: "Black" },
+        error: null,
+      });
     },
   }),
 }));
@@ -168,5 +177,20 @@ describe("movement query ordering and scoping", () => {
     mocks.orders = [];
     const result = await listMovements();
     expect(result.status).toBe("error");
+  });
+
+  it("does not embed the product table (revoked by M2 Phase C) and resolves names via get_product RPC", async () => {
+    mocks.rows = [{ ...ROW }];
+    mocks.selects = [];
+    mocks.rpcCalls = [];
+    const result = await listMovements();
+    expect(result.status).toBe("ok");
+    expect(mocks.selects.every((s) => !s.includes("product("))).toBe(true);
+    expect(mocks.rpcCalls).toEqual([
+      { fn: "get_product", args: { p_product_id: 7 } },
+    ]);
+    if (result.status === "ok") {
+      expect(result.movements[0].productName).toBe("Vape Device X");
+    }
   });
 });

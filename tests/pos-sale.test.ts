@@ -7,6 +7,7 @@ import {
   mapSaleError,
   parseClientReference,
   parseSaleResult,
+  parseSubmittedSaleLines,
 } from "@/lib/pos/sale";
 
 const LINES: CartLine[] = [
@@ -63,6 +64,36 @@ describe("sale parameter building", () => {
     expect(parseClientReference("uuid-1")).toBe("uuid-1");
     expect(parseClientReference("  ")).toBeNull();
     expect(parseClientReference(null)).toBeNull();
+  });
+});
+
+describe("submitted sale lines contract (browser -> server)", () => {
+  it("accepts the camelCase CartLine shape the client now submits", () => {
+    const lines = parseSubmittedSaleLines([
+      { productId: "7", quantity: 1, unitPrice: 13 },
+    ]);
+    expect(lines).not.toBeNull();
+    expect(lines![0]).toMatchObject({ productId: "7", quantity: 1, unitPrice: 13 });
+    // And the parsed lines flow into buildSaleParams unchanged.
+    const params = buildSaleParams(lines!, PAYMENT, "k");
+    expect(params!.p_lines).toEqual([{ product_id: 7, quantity: 1, expected_price: 13 }]);
+  });
+
+  it("rejects the old snake_case shape that caused the live checkout failure", () => {
+    expect(
+      parseSubmittedSaleLines([{ product_id: "7", quantity: 1, expected_price: 13 }]),
+    ).toBeNull();
+  });
+
+  it("rejects malformed lines instead of trusting them", () => {
+    expect(parseSubmittedSaleLines(null)).toBeNull();
+    expect(parseSubmittedSaleLines([])).toBeNull();
+    expect(parseSubmittedSaleLines("not-an-array")).toBeNull();
+    expect(parseSubmittedSaleLines([{ productId: "abc", quantity: 1, unitPrice: 13 }])).toBeNull();
+    expect(parseSubmittedSaleLines([{ productId: "7", quantity: 0, unitPrice: 13 }])).toBeNull();
+    expect(parseSubmittedSaleLines([{ productId: "7", quantity: 1.5, unitPrice: 13 }])).toBeNull();
+    expect(parseSubmittedSaleLines([{ productId: "7", quantity: 1, unitPrice: "13" }])).toBeNull();
+    expect(parseSubmittedSaleLines([{ productId: "7", quantity: 1 }])).toBeNull();
   });
 });
 

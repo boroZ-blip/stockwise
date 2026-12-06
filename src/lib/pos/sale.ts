@@ -48,6 +48,31 @@ export type SaleParams = {
   p_client_reference: string;
 };
 
+/**
+ * Server input contract for submitted sale lines (explicit, fail-closed).
+ *
+ * The browser submits each reviewed cart line as
+ * `{ productId: string, quantity: number, unitPrice: number }`
+ * (the CartLine capture shape). Anything else — missing keys, extra
+ * snake_case keys (`product_id`/`expected_price`), non-integer quantities,
+ * non-finite prices, or malformed product ids — returns null so the server
+ * action rejects the request without calling the RPC. Totals are never
+ * trusted: `buildSaleParams` re-derives them from quantity × unitPrice.
+ */
+export function parseSubmittedSaleLines(value: unknown): CartLine[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const lines: CartLine[] = [];
+  for (const raw of value) {
+    if (!isRecord(raw)) return null;
+    const { productId, quantity, unitPrice } = raw;
+    if (typeof productId !== "string" || !/^\d{1,18}$/.test(productId)) return null;
+    if (typeof quantity !== "number" || !Number.isInteger(quantity) || quantity <= 0) return null;
+    if (typeof unitPrice !== "number" || !Number.isFinite(unitPrice) || unitPrice < 0) return null;
+    lines.push({ productId, productName: "", variant: "", unitPrice, quantity });
+  }
+  return lines;
+}
+
 /** Parse an idempotency key; a valid UUID string is required. */
 export function parseClientReference(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;

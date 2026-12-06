@@ -144,9 +144,9 @@ export function PosClient({
             name="lines"
             value={JSON.stringify(
               lines.map((line) => ({
-                product_id: line.productId,
+                productId: line.productId,
                 quantity: line.quantity,
-                expected_price: line.unitPrice,
+                unitPrice: line.unitPrice,
               })),
             )}
           />

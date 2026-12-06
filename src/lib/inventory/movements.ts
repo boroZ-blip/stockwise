@@ -108,8 +108,64 @@ export function toStockMovement(row: MovementRow): StockMovement | null {
   };
 }
 
+/**
+ * Plain movement columns only — no embedded `product(...)` join.
+ *
+ * M2 Phase C revoked direct SELECT on `public.product` from `authenticated`,
+ * so a PostgREST embed (`product(product_name, variant)`) fails with 42501
+ * "permission denied for table product" even though the movement rows
+ * themselves are readable. Product names/variants are instead resolved
+ * through the approved `get_product()` SECURITY DEFINER RPC (same RPC path
+ * as product detail), which enforces per-role projection server-side.
+ */
 const MOVEMENT_SELECT =
-  "movement_id, product_id, movement_type, quantity, movement_datetime, recorded_by, reason, product(product_name, variant)";
+  "movement_id, product_id, movement_type, quantity, movement_datetime, recorded_by, reason";
+
+type MovementBaseRow = Omit<MovementRow, "product">;
+
+/** Resolve product display fields for the given movement rows via RPC. */
+async function resolveProductNames(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  rows: MovementBaseRow[],
+): Promise<Map<string, { product_name: string; variant: string | null }> | null> {
+  const ids = [...new Set(rows.map((r) => String(r.product_id)))];
+  const names = new Map<string, { product_name: string; variant: string | null }>();
+  const results = await Promise.all(
+    ids.map((id) => supabase.rpc("get_product", { p_product_id: Number(id) })),
+  );
+  for (let i = 0; i < ids.length; i++) {
+    const res = results[i];
+    const data = res?.data as {
+      product_name?: unknown;
+      variant?: unknown;
+    } | null | undefined;
+    if (res?.error || !data || typeof data.product_name !== "string" || data.product_name.trim() === "") {
+      return null;
+    }
+    names.set(ids[i], {
+      product_name: data.product_name,
+      variant: typeof data.variant === "string" ? data.variant : null,
+    });
+  }
+  return names;
+}
+
+async function fetchMovements(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  query: (from: ReturnType<typeof supabase.from>) => PromiseLike<{ data: unknown; error: unknown }>,
+): Promise<MovementListResult> {
+  const { data, error } = await query(supabase.from("stock_movement"));
+  if (error || !Array.isArray(data)) return { status: "error" };
+  const rows = data as MovementBaseRow[];
+  const names = await resolveProductNames(supabase, rows);
+  if (!names) return { status: "error" };
+  const movements = rows
+    .map((row) => toStockMovement({ ...row, product: names.get(String(row.product_id)) ?? null }))
+    .filter((m): m is StockMovement => m !== null);
+  if (movements.length !== rows.length) return { status: "error" };
+  await attachRecorderLabels(supabase, movements);
+  return { status: "ok", movements };
+}
 
 /**
  * Attach recorder display labels from one batched user_account lookup.
@@ -147,43 +203,26 @@ async function attachRecorderLabels(
 /** Newest-first movement history across products, RLS-scoped to the caller. */
 export async function listMovements(limit = 100): Promise<MovementListResult> {
   const supabase = await createClient();
-
-  const { data, error } = await supabase
-    .from("stock_movement")
-    .select(MOVEMENT_SELECT)
-    .order("movement_datetime", { ascending: false })
-    .order("movement_id", { ascending: false })
-    .limit(limit);
-
-  if (error || !data) return { status: "error" };
-
-  const movements = data
-    .map(toStockMovement)
-    .filter((m): m is StockMovement => m !== null);
-
-  if (movements.length !== data.length) return { status: "error" };
-  await attachRecorderLabels(supabase, movements);
-  return { status: "ok", movements };
+  return fetchMovements(supabase, (from) =>
+    from
+      .select(MOVEMENT_SELECT)
+      .order("movement_datetime", { ascending: false })
+      .order("movement_id", { ascending: false })
+      .limit(limit) as unknown as PromiseLike<{ data: unknown; error: unknown }>,
+  );
 }
 
 /** Movement history for one product, newest-first. */
 export async function listProductMovements(productId: string): Promise<MovementListResult> {
   const supabase = await createClient();
-
-  const { data, error } = await supabase
-    .from("stock_movement")
-    .select(MOVEMENT_SELECT)
-    .eq("product_id", productId)
-    .order("movement_datetime", { ascending: false })
-    .order("movement_id", { ascending: false });
-
-  if (error || !data) return { status: "error" };
-
-  const movements = data
-    .map(toStockMovement)
-    .filter((m): m is StockMovement => m !== null);
-
-  if (movements.length !== data.length) return { status: "error" };
-  await attachRecorderLabels(supabase, movements);
-  return { status: "ok", movements };
+  return fetchMovements(supabase, (from) =>
+    from
+      .select(MOVEMENT_SELECT)
+      .eq("product_id", productId)
+      .order("movement_datetime", { ascending: false })
+      .order("movement_id", { ascending: false }) as unknown as PromiseLike<{
+      data: unknown;
+      error: unknown;
+    }>,
+  );
 }

@@ -61,7 +61,7 @@ export default async function EditProductPage({
       <ProductForm
         title="Edit product"
         submitLabel="Save changes"
-        action={(prev, formData) => updateProduct(p.productId, p.updatedAt, prev, formData)}
+        action={updateProduct.bind(null, p.productId, p.updatedAt)}
         initial={{
           productName: p.productName,
           brandName: p.brandName ?? "",
