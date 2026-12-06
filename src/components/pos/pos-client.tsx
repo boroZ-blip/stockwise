@@ -38,7 +38,7 @@ export function PosClient({
   paymentMethods: readonly PaymentMethodOption[];
 }) {
   const [lines, setLines] = useState<CartLine[]>([]);
-  const [phase, setPhase] = useState<"cart" | "review" | "done">("cart");
+  const [phase, setPhase] = useState<"cart" | "review">("cart");
   const [paymentMethodId, setPaymentMethodId] = useState<number>(
     paymentMethods[0]?.paymentMethodId ?? 0,
   );
@@ -77,7 +77,9 @@ export function PosClient({
     setPhase("cart");
   }
 
-  if (phase === "done" && state.status === "ok") {
+  // Receipt shows when the server confirmed the sale and the cashier has not
+  // started a new attempt ("New sale" resets phase to cart, hiding it).
+  if (phase !== "cart" && state.status === "ok") {
     return (
       <div className="space-y-4">
         <ReceiptView sale={state.sale} paymentMethods={paymentMethods} />
