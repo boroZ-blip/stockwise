@@ -1,5 +1,5 @@
 /**
- * Stockwise AI — optional language-model layer (server only).
+ * Stockwise AI — optional Groq language-model layer (server only).
  *
  * The model never reads the database and never decides what may be said: it
  * receives one already-authorized, already-computed answer and may rephrase its
@@ -7,19 +7,37 @@
  * refusals are rendered from the server-computed answer and are not model
  * output, so a prompt cannot talk the assistant into new data or new powers.
  *
- * Configuration is optional. Without OPENAI_API_KEY the assistant answers from
+ * Provider: Groq, OpenAI-compatible Chat Completions API
+ * (`POST https://api.groq.com/openai/v1/chat/completions`). No provider SDK is
+ * imported; the request is made directly so the key, base URL and model stay in
+ * this one central config.
+ *
+ * Configuration is optional. Without GROQ_API_KEY the assistant answers from
  * the deterministic builder alone (the app never depends on the provider).
- * Never log, return, or commit the key.
+ * Any provider failure — missing/invalid key (401), permission (403),
+ * unavailable model (404), rate limit (429), timeout or empty reply — returns
+ * null so the deterministic answer stands. Never log, return, or commit the key.
  */
+export const GROQ_DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
+export const GROQ_DEFAULT_MODEL = "openai/gpt-oss-20b";
 
-const DEFAULT_BASE_URL = "https://api.openai.com/v1";
-const DEFAULT_MODEL = "gpt-4o-mini";
 const TIMEOUT_MS = 9000;
 const MAX_BODY_CHARS = 900;
 
-/** True when a server-side key is present. Never reveals the value. */
+export type GroqConfig = { apiKey: string; baseUrl: string; model: string };
+
+/** Central provider config: one place where base URL and model live. */
+export function getGroqConfig(): GroqConfig | null {
+  const apiKey = process.env.GROQ_API_KEY?.trim();
+  if (!apiKey) return null;
+  const baseUrl = (process.env.GROQ_BASE_URL?.trim() || GROQ_DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const model = process.env.GROQ_MODEL?.trim() || GROQ_DEFAULT_MODEL;
+  return { apiKey, baseUrl, model };
+}
+
+/** True when a server-side Groq key is present. Never reveals the value. */
 export function isAiProviderConfigured(): boolean {
-  return typeof process.env.OPENAI_API_KEY === "string" && process.env.OPENAI_API_KEY.trim() !== "";
+  return getGroqConfig() !== null;
 }
 
 const SYSTEM_PROMPT = [
@@ -33,10 +51,20 @@ const SYSTEM_PROMPT = [
   "Return only the rewritten sentence(s), with no preamble.",
 ].join("\n");
 
+/** Map an HTTP status to a safe, non-sensitive diagnostic label for logs. */
+function providerErrorLabel(status: number): string {
+  if (status === 401) return "groq-auth-failed";
+  if (status === 403) return "groq-permission-denied";
+  if (status === 404) return "groq-model-unavailable";
+  if (status === 429) return "groq-rate-limited";
+  return `groq-http-${status}`;
+}
+
 /**
- * Ask the configured model to rephrase `body`. Returns null on any problem
- * (no key, network error, timeout, empty or oversized reply) so the caller can
- * fall back to the deterministic text.
+ * Ask Groq to rephrase `body`. Returns null on any problem (no key, auth /
+ * model / rate-limit error, network error, timeout, empty or oversized reply)
+ * so the caller can fall back to the deterministic text. Only the authorized,
+ * already-computed answer is ever sent — nothing else enters the context.
  */
 export async function polishBody(args: {
   question: string;
@@ -44,25 +72,28 @@ export async function polishBody(args: {
   body: string;
   grounding: string;
 }): Promise<string | null> {
-  if (!isAiProviderConfigured()) return null;
-
-  const baseUrl = (process.env.OPENAI_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
-  const model = process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL;
+  const config = getGroqConfig();
+  if (config === null) return null;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
   try {
-    const response = await fetch(`${baseUrl}/chat/completions`, {
+    const response = await fetch(`${config.baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+        authorization: `Bearer ${config.apiKey}`,
       },
       body: JSON.stringify({
-        model,
+        model: config.model,
         temperature: 0.2,
-        max_tokens: 220,
+        // gpt-oss is a reasoning model: its reasoning tokens count against
+        // max_tokens, so a small cap can end the reply before any content is
+        // emitted (finish_reason "length", empty content). 1024 leaves room
+        // for reasoning plus a short rewrite; the rewrite itself is still
+        // capped by MAX_BODY_CHARS below.
+        max_tokens: 1024,
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           {
@@ -75,7 +106,11 @@ export async function polishBody(args: {
       cache: "no-store",
     });
 
-    if (!response.ok) return null;
+    if (!response.ok) {
+      // Safe diagnostic only: a label, never the key or provider error body.
+      console.warn(`[stockwise-ai] ${providerErrorLabel(response.status)} — using deterministic answer`);
+      return null;
+    }
 
     const payload = (await response.json()) as {
       choices?: { message?: { content?: unknown } }[];
@@ -86,8 +121,10 @@ export async function polishBody(args: {
     const cleaned = content.trim();
     if (cleaned === "" || cleaned.length > MAX_BODY_CHARS) return null;
     return cleaned;
-  } catch {
+  } catch (error) {
     // Network failure, timeout or malformed response: the deterministic answer stands.
+    // Safe diagnostic only: the error name, never the key or provider payload.
+    console.warn(`[stockwise-ai] groq-request-failed (${error instanceof Error ? error.name : "unknown"}) — using deterministic answer`);
     return null;
   } finally {
     clearTimeout(timer);
