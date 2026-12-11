@@ -1,19 +1,35 @@
-import { CheckSmallIcon, WarningIcon } from "@/components/figma-icons";
+import { AlertIcon, CheckSmallIcon, WarningIcon } from "@/components/figma-icons";
+import { stockStateLabel, type StockState } from "@/lib/inventory/model";
 
 /**
- * I01/I02 stock pill (M2: consumes the server-computed `is_low_stock` flag so
- * Cashier never receives the raw threshold — M2.2 §2.3/§2.5).
+ * I01/I02 stock pill, three states (Wave 5B).
  *
- * The comparison is FR-046 / BR-02: at or below the product's own low-stock
- * level, computed in the database. The state is carried by the label as well
- * as the colour so it does not depend on colour perception (WCAG 1.4.1).
+ * The state comes from `stockStateFor()`, which classifies on the sellable
+ * quantity the server already computed: at zero the product is **Out of stock**
+ * and can no longer be sold, above zero but at or below the product's own
+ * low-stock level it is **Low stock** (FR-046 / BR-02, unchanged), otherwise
+ * **In stock**.
+ *
+ * The label carries the state as text as well as colour, so the pill does not
+ * depend on colour perception (WCAG 1.4.1), and the raw threshold is never
+ * rendered here — Cashier receives `lowStockLevel: null` and this component does
+ * not read it at all.
  */
-export function ProductStatus({ isLowStock }: { isLowStock: boolean }) {
-  if (isLowStock) {
+export function ProductStatus({ state }: { state: StockState }) {
+  if (state === "out") {
+    return (
+      <span className="inline-flex h-[26px] items-center gap-1 rounded-full bg-danger-soft px-2.5 text-xs font-semibold leading-none text-danger">
+        <AlertIcon className="size-3" />
+        {stockStateLabel(state)}
+      </span>
+    );
+  }
+
+  if (state === "low") {
     return (
       <span className="inline-flex h-[26px] items-center gap-1 rounded-full bg-warning-soft px-2.5 text-xs font-semibold leading-none text-warning">
         <WarningIcon className="size-3" />
-        Low Stock
+        {stockStateLabel(state)}
       </span>
     );
   }
@@ -21,7 +37,7 @@ export function ProductStatus({ isLowStock }: { isLowStock: boolean }) {
   return (
     <span className="inline-flex h-[26px] items-center gap-1 rounded-full bg-success-soft px-2.5 text-xs font-semibold leading-none text-success">
       <CheckSmallIcon />
-      In Stock
+      {stockStateLabel(state)}
     </span>
   );
 }

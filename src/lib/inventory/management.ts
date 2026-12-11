@@ -34,8 +34,17 @@ export type ProductFormErrors = Partial<Record<keyof ProductFormValues, string>>
 const MAX_TEXT = 120;
 const MAX_MONEY = 99999999.99;
 
-function twoDecimals(value: string): boolean {
-  return /^\d+(\.\d{1,2})?$/.test(value);
+/**
+ * Money as typed: an optional sign, then up to two decimals.
+ *
+ * DEF-02: the sign is accepted here so a negative value reaches the range check
+ * and gets the range message. A format-only test used to reject `-5` first, so
+ * "out of range" was unreachable for every negative amount.
+ */
+function parseMoney(value: string): number | null {
+  if (!/^-?\d+(\.\d{1,2})?$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 /** Mirror of the RPC validation: trim, emptiness, lengths, money range. */
@@ -62,21 +71,19 @@ export function validateProductForm(values: ProductFormValues): {
   let sellingPrice: number | null = null;
   const sellingRaw = values.sellingPrice.trim();
   if (sellingRaw !== "") {
-    if (!twoDecimals(sellingRaw)) errors.sellingPrice = "Selling price must be a number with up to 2 decimals.";
-    else {
-      sellingPrice = Number(sellingRaw);
-      if (sellingPrice < 0 || sellingPrice > MAX_MONEY) errors.sellingPrice = "Selling price is out of range.";
-    }
+    const parsed = parseMoney(sellingRaw);
+    if (parsed === null) errors.sellingPrice = "Selling price must be a number with up to 2 decimals.";
+    else if (parsed < 0 || parsed > MAX_MONEY) errors.sellingPrice = "Selling price is out of range.";
+    else sellingPrice = parsed;
   }
 
   let cost: number | null = null;
   const costRaw = values.cost.trim();
   if (costRaw !== "") {
-    if (!twoDecimals(costRaw)) errors.cost = "Cost must be a number with up to 2 decimals.";
-    else {
-      cost = Number(costRaw);
-      if (cost < 0 || cost > MAX_MONEY) errors.cost = "Cost is out of range.";
-    }
+    const parsed = parseMoney(costRaw);
+    if (parsed === null) errors.cost = "Cost must be a number with up to 2 decimals.";
+    else if (parsed < 0 || parsed > MAX_MONEY) errors.cost = "Cost is out of range.";
+    else cost = parsed;
   }
 
   let lowStockLevel: number | null = null;

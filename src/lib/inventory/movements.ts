@@ -1,12 +1,11 @@
 /**
  * M3 stock-movement read model (read-only).
  *
- * Movement history is readable by every active account under the existing
- * `stock_movement_select_active_account` RLS policy (all four roles), so the
- * reads use the cookie-bound server client exactly like the M1 product reads
- * did. No write path, no dedicated migration, and no new write function is
- * introduced here — the adjustment/count workflow awaits the unresolved design
- * decisions documented in M3_STOCK_MOVEMENT_READINESS.md (U-1…U-5).
+ * Phase 1 (M-3): movement history reads go through the role-gated
+ * `list_stock_movements()` SECURITY DEFINER RPC (Owner/Manager/Inventory
+ * Staff; Cashier is denied server-side with 42501 and the app degrades to
+ * its existing "history unavailable" message). Direct table SELECT was
+ * revoked — no `from("stock_movement")` client read remains.
  */
 
 import { createClient } from "@/lib/supabase/server";
@@ -17,6 +16,12 @@ export const MOVEMENT_TYPES = [
   "missing",
   "adjustment",
   "sale",
+  // Phase 3 (FR-066–072): reversal movement types.
+  "return",
+  "quarantine",
+  "quarantine_writeoff",
+  "cancellation",
+  "correction",
 ] as const;
 
 export type MovementType = (typeof MOVEMENT_TYPES)[number];
@@ -109,17 +114,10 @@ export function toStockMovement(row: MovementRow): StockMovement | null {
 }
 
 /**
- * Plain movement columns only — no embedded `product(...)` join.
- *
- * M2 Phase C revoked direct SELECT on `public.product` from `authenticated`,
- * so a PostgREST embed (`product(product_name, variant)`) fails with 42501
- * "permission denied for table product" even though the movement rows
- * themselves are readable. Product names/variants are instead resolved
- * through the approved `get_product()` SECURITY DEFINER RPC (same RPC path
- * as product detail), which enforces per-role projection server-side.
+ * Movement columns returned by the `list_stock_movements()` RPC — exactly the
+ * plain columns the previous direct read selected. No embedded
+ * `product(...)` join exists anywhere on this path.
  */
-const MOVEMENT_SELECT =
-  "movement_id, product_id, movement_type, quantity, movement_datetime, recorded_by, reason";
 
 type MovementBaseRow = Omit<MovementRow, "product">;
 
@@ -152,9 +150,11 @@ async function resolveProductNames(
 
 async function fetchMovements(
   supabase: Awaited<ReturnType<typeof createClient>>,
-  query: (from: ReturnType<typeof supabase.from>) => PromiseLike<{ data: unknown; error: unknown }>,
+  args: { p_limit: number; p_product_id: number | null },
 ): Promise<MovementListResult> {
-  const { data, error } = await query(supabase.from("stock_movement"));
+  // Cashier is denied server-side (42501); callers keep their existing
+  // graceful "history unavailable" rendering, never a 500 or wider read.
+  const { data, error } = await supabase.rpc("list_stock_movements", args);
   if (error || !Array.isArray(data)) return { status: "error" };
   const rows = data as MovementBaseRow[];
   const names = await resolveProductNames(supabase, rows);
@@ -200,29 +200,14 @@ async function attachRecorderLabels(
   }
 }
 
-/** Newest-first movement history across products, RLS-scoped to the caller. */
+/** Newest-first movement history across products (RPC-enforced role gate). */
 export async function listMovements(limit = 100): Promise<MovementListResult> {
   const supabase = await createClient();
-  return fetchMovements(supabase, (from) =>
-    from
-      .select(MOVEMENT_SELECT)
-      .order("movement_datetime", { ascending: false })
-      .order("movement_id", { ascending: false })
-      .limit(limit) as unknown as PromiseLike<{ data: unknown; error: unknown }>,
-  );
+  return fetchMovements(supabase, { p_limit: limit, p_product_id: null });
 }
 
 /** Movement history for one product, newest-first. */
 export async function listProductMovements(productId: string): Promise<MovementListResult> {
   const supabase = await createClient();
-  return fetchMovements(supabase, (from) =>
-    from
-      .select(MOVEMENT_SELECT)
-      .eq("product_id", productId)
-      .order("movement_datetime", { ascending: false })
-      .order("movement_id", { ascending: false }) as unknown as PromiseLike<{
-      data: unknown;
-      error: unknown;
-    }>,
-  );
+  return fetchMovements(supabase, { p_limit: 100, p_product_id: Number(productId) });
 }

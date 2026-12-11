@@ -3,14 +3,16 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 
 import { AppNav } from "@/components/app-nav";
+import { isDemoViewEnabled } from "@/lib/demo/view";
 
 /**
  * Authenticated application shell.
  *
  * Geometry follows the Figma frames: a 390 px mobile column, a 16 px content
- * inset, a 24 px bold screen title, and an 80 px bottom navigation. On wider
- * screens the same 390 px column stays centred instead of being stretched into
- * a desktop layout the design does not contain (see RESPONSIVE_DESIGN_REPORT.md).
+ * inset, a 24 px bold screen title, and an 80 px bottom navigation. The
+ * mobile column is unchanged; from the `md` breakpoint the column widens
+ * (Phase 6.6) so tablet and desktop screens use the available width instead
+ * of staying narrow. Content stays single-column, so no layout rule changes.
  *
  * The column is exactly one viewport tall and `<main>` is its scroll container,
  * so the navigation always occupies its own 80 px band. That keeps the last row
@@ -97,24 +99,63 @@ function useDocumentScrollKeys(ref: RefObject<HTMLElement | null>) {
   }, [ref]);
 }
 
+/**
+ * Column widths. `default` is the reviewed single column used by every screen;
+ * `wide` is the Dashboard's desktop grid (Wave 5A), which needs more than 860 px
+ * to place two columns without stretching the mobile cards. The mobile column is
+ * identical in both, so nothing changes below `lg`.
+ */
+const WIDTHS = {
+  default: "max-w-[640px] sm:border-x sm:border-line lg:max-w-[860px]",
+  wide: "max-w-[640px] sm:border-x sm:border-line lg:max-w-[1180px]",
+} as const;
+
 export function AppShell({
   title,
   subtitle,
   action,
+  width = "default",
   children,
 }: {
   title: string;
   subtitle?: string;
   action?: ReactNode;
+  /** `wide` widens the column from `lg` only; the mobile column is unchanged. */
+  width?: keyof typeof WIDTHS;
   children: ReactNode;
 }) {
   const mainRef = useRef<HTMLElement>(null);
   useDocumentScrollKeys(mainRef);
 
+  /*
+   * OBS-04: the demo-view control floats above the bottom navigation. On a
+   * phone-width window it covered the last control of a form (Add Product,
+   * Record Stock). When the demo control is on, the content reserves that band
+   * so the last control can always be scrolled clear of it. A normal build has
+   * no control and keeps the original spacing.
+   */
+  const demoView = isDemoViewEnabled();
+
   return (
     <div className="h-dvh bg-shell">
-      <div className="mx-auto flex h-full w-full max-w-[390px] flex-col overflow-hidden bg-shell sm:border-x sm:border-line">
-        <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        className={`mx-auto flex h-full w-full flex-col overflow-hidden bg-shell ${WIDTHS[width]}`}
+      >
+        {/*
+          Skip to content (Wave 4). It is the first focusable element in the
+          shell and stays out of flow, so it is invisible until it takes focus
+          and never moves the header or the bottom navigation.
+        */}
+        <a href="#main-content" className="sw-skip-link">
+          Skip to content
+        </a>
+
+        <main
+          ref={mainRef}
+          id="main-content"
+          tabIndex={-1}
+          className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none"
+        >
           <header className="px-4 pb-4 pt-7">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -125,7 +166,7 @@ export function AppShell({
             </div>
           </header>
 
-          <div className="px-4">{children}</div>
+          <div className={demoView ? "px-4 pb-20 lg:pb-4" : "px-4"}>{children}</div>
         </main>
 
         <AppNav />

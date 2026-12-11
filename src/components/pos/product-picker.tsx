@@ -1,8 +1,10 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
-import { SearchIcon } from "@/components/figma-icons";
+import { PackageIcon, SearchIcon } from "@/components/figma-icons";
+import { ProductRow, ProductRowIdentity } from "@/components/inventory/product-row";
+import { EmptyState } from "@/components/ui/empty-state";
 import {
   formatPeso,
   formatQuantity,
@@ -11,7 +13,7 @@ import {
 } from "@/lib/inventory/model";
 
 /**
- * POS-1 product picker (read-only preview).
+ * POS-1 product picker.
  *
  * The server has already read every product this account may see through the
  * approved `list_products()` RPC path, so search filters that set in memory
@@ -19,7 +21,29 @@ import {
  * `supplier`, and other restricted fields never reach this client component
  * because `ProductSummary` does not carry them. Adding a product only updates
  * the in-memory cart; nothing is written.
+ *
+ * Rows use the shared product row recipe (SW-UIX-16). The price and the Add
+ * control always sit in the same right column, so the button does not move when
+ * a name wraps to its second line.
+ *
+ * Wave 5B (PS-F2): adding now acknowledges the tap at the row — the button reads
+ * `Added` for 1.5 s and a polite live region announces the product name once.
+ * The feedback is text only (no movement), so it needs no reduced-motion
+ * variant, and it is cleared on unmount.
  */
+
+/**
+ * Whether the picker may add this product to the cart (SW-UIX-04).
+ *
+ * A price is required, and a product with no sellable quantity cannot be sold:
+ * quarantined units are never sellable. This is a UI gate only — the cart rules
+ * and `create_sale` keep their own checks.
+ */
+export function canAddProduct(
+  product: Pick<ProductSummary, "sellingPrice" | "sellableQuantity">,
+): boolean {
+  return product.sellingPrice !== null && product.sellableQuantity > 0;
+}
 
 /** Case-insensitive match over name, brand, or variant. Empty matches all. */
 export function filterPosProducts(
@@ -34,6 +58,8 @@ export function filterPosProducts(
   });
 }
 
+const ADDED_FEEDBACK_MS = 1500;
+
 export function ProductPicker({
   products,
   onAdd,
@@ -42,8 +68,26 @@ export function ProductPicker({
   onAdd: (product: ProductSummary) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [addedId, setAddedId] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchId = useId();
   const visible = filterPosProducts(products, query);
+
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  function handleAdd(product: ProductSummary) {
+    onAdd(product);
+    setAddedId(product.productId);
+    setAnnouncement(`${product.productName} added to cart.`);
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setAddedId(null), ADDED_FEEDBACK_MS);
+  }
 
   return (
     <div>
@@ -64,56 +108,81 @@ export function ProductPicker({
         />
       </div>
 
+      {/* One polite region per picker: the row wording is visual only, so the
+          announcement is made exactly once per add. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+
       {visible.length === 0 ? (
-        <div
-          role="status"
-          className="mt-4 rounded-xl border border-line bg-surface p-4 text-sm leading-relaxed text-body"
-        >
-          <p>No products match &ldquo;{query.trim()}&rdquo;.</p>
-          <button
-            type="button"
-            onClick={() => setQuery("")}
-            className="mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold text-brand"
-          >
-            Clear search
-          </button>
-        </div>
+        <EmptyState
+          className="mt-4"
+          icon={PackageIcon}
+          title="No products match your search"
+          description={`Nothing loaded matches “${query.trim()}”. Check the spelling or clear the search.`}
+          action={
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand"
+            >
+              Clear search
+            </button>
+          }
+        />
       ) : (
         <ul className="mt-4 divide-y divide-line rounded-xl border border-line bg-surface">
           {visible.map((product) => {
             const hasPrice = product.sellingPrice !== null;
+            const outOfStock = product.sellableQuantity <= 0;
+            const addable = canAddProduct(product);
+            const justAdded = addedId === product.productId;
             return (
-              <li key={product.productId} className="flex items-start justify-between gap-3 p-4">
-                <span className="min-w-0">
-                  <span className="block text-lg font-semibold leading-6 text-ink">
-                    {product.productName}
-                  </span>
-                  <span className="mt-0.5 block truncate text-sm leading-5 text-body">
-                    {productSubtitle(product)}
-                  </span>
-                  <span className="mt-0.5 block text-sm leading-5 text-body">
-                    {formatQuantity(product.recordedQuantity)} available
-                  </span>
-                  {!hasPrice ? (
-                    <span className="mt-0.5 block text-sm leading-5 text-body">
-                      No price recorded — cannot be added to the cart.
-                    </span>
-                  ) : null}
-                </span>
-
-                <span className="flex shrink-0 flex-col items-end gap-2">
-                  <span className="block text-base font-semibold leading-5 text-ink">
-                    {formatPeso(product.sellingPrice)}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={!hasPrice}
-                    onClick={() => onAdd(product)}
-                    className="inline-flex min-h-[44px] items-center rounded-xl bg-brand px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-50"
+              <li key={product.productId} className="p-4">
+                <ProductRow
+                  trailing={
+                    <>
+                      <span className="block text-base font-semibold leading-5 text-ink tabular-nums">
+                        {formatPeso(product.sellingPrice)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!addable}
+                        onClick={() => handleAdd(product)}
+                        className={[
+                          // A product that cannot be added (no price, or nothing
+                          // sellable) uses the neutral disabled treatment rather
+                          // than a faded brand button (Wave 5C, A-05).
+                          "mt-2 inline-flex min-h-[44px] min-w-[72px] items-center justify-center rounded-xl px-4 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:border disabled:border-line disabled:bg-chip disabled:text-muted",
+                          justAdded
+                            ? "border border-success bg-success-soft text-success"
+                            : "bg-brand text-white hover:bg-brand-strong",
+                        ].join(" ")}
+                      >
+                        {justAdded ? "Added" : "Add"}
+                      </button>
+                    </>
+                  }
+                >
+                  <ProductRowIdentity
+                    name={product.productName}
+                    subtitle={productSubtitle(product)}
                   >
-                    Add
-                  </button>
-                </span>
+                    <p className="mt-0.5 text-sm leading-5 text-body">
+                      {formatQuantity(product.sellableQuantity)} available (sellable)
+                    </p>
+                    {!hasPrice ? (
+                      <p className="mt-0.5 text-sm leading-5 text-body">
+                        No price recorded — cannot be added to the cart.
+                      </p>
+                    ) : null}
+                    {outOfStock ? (
+                      <p className="mt-0.5 text-sm font-medium leading-5 text-danger">
+                        Out of stock — cannot be added to the cart.
+                      </p>
+                    ) : null}
+                  </ProductRowIdentity>
+                </ProductRow>
               </li>
             );
           })}

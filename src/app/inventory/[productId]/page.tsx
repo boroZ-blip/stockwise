@@ -4,10 +4,11 @@ import { notFound } from "next/navigation";
 
 import { AccessRestricted } from "@/components/access-restricted";
 import { AppShell } from "@/components/app-shell";
-import { ChevronLeftIcon } from "@/components/figma-icons";
 import { ProductDetailCards } from "@/components/inventory/product-detail";
 import { ProductMovements } from "@/components/inventory/product-movements";
-import { can } from "@/lib/auth/roles";
+import { BackLink } from "@/components/ui/back-link";
+import { SectionHeading } from "@/components/ui/section-heading";
+import { can, canReadInventoryHistory, canViewFinancials } from "@/lib/auth/roles";
 import { requireAccount } from "@/lib/auth/session";
 import { getProduct } from "@/lib/inventory/queries";
 import { listProductMovements } from "@/lib/inventory/movements";
@@ -70,33 +71,57 @@ export default async function ProductDetailPage({
   }
 
   return (
-    <AppShell title="Product Details" subtitle="Recorded product information.">
-      <Link
-        href="/inventory"
-        className="inline-flex items-center gap-1 text-sm font-medium text-brand"
-      >
-        <ChevronLeftIcon className="size-4" />
-        Inventory
-      </Link>
+    <AppShell
+      title="Product Details"
+      subtitle="Recorded product information."
+      // Wave 5B: stock and settings sit beside the movement history from `lg`.
+      width="wide"
+      action={
+        can(account.role, "product.price.change") ? (
+          <Link
+            href={`/inventory/${result.product.productId}/edit`}
+            className="mt-1 inline-flex min-h-[44px] shrink-0 items-center rounded-xl border border-brand bg-surface px-3 text-sm font-semibold text-brand transition-colors hover:bg-brand-soft"
+          >
+            Edit Product
+          </Link>
+        ) : null
+      }
+    >
+      <BackLink href="/inventory" label="Inventory" />
 
-      {can(account.role, "product.price.change") ? (
-        <Link
-          href={`/inventory/${result.product.productId}/edit`}
-          className="mt-4 inline-flex min-h-[48px] items-center justify-center rounded-xl bg-brand px-4 text-base font-semibold text-white"
-        >
-          Edit Product
-        </Link>
-      ) : null}
-
-      <div className="mt-4">
+      <div className="mt-4 lg:grid lg:grid-cols-[1.05fr_0.95fr] lg:items-start lg:gap-6">
         <ProductDetailCards
           product={result.product}
-          showSensitiveFields={can(account.role, "product.manage")}
+          showManagementFields={can(account.role, "product.manage")}
+          showFinancialFields={canViewFinancials(account.role)}
         />
-      </div>
 
-      <div className="mt-4">
-        <ProductMovements result={await listProductMovements(result.product.productId)} />
+        <section aria-labelledby="movement-history-heading" className="mt-4 lg:mt-0">
+          {/* Wave 5B (PD-F3): the list had no heading, so its filter chips read
+              as a continuation of the product fields above it. */}
+          <SectionHeading
+            id="movement-history-heading"
+            description="Stock changes recorded for this product, newest first."
+          >
+            Movement history
+          </SectionHeading>
+
+          <div className="mt-3">
+            {canReadInventoryHistory(account.role) ? (
+              <ProductMovements result={await listProductMovements(result.product.productId)} />
+            ) : (
+              <section className="rounded-xl border border-line bg-surface p-4">
+                <h3 className="text-base font-semibold leading-6 text-ink">
+                  Movement history restricted
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-body">
+                  Your role ({account.role}) doesn&apos;t include stock movement history. Ask the
+                  Owner or Manager if you need access.
+                </p>
+              </section>
+            )}
+          </div>
+        </section>
       </div>
     </AppShell>
   );

@@ -58,3 +58,168 @@
     outline-color: var(--color-danger);
   }
 }
+
+/*
+ * Focus ring colour (Wave 5C, A-03).
+ *
+ * Measured cause: the ring was already brand, but Tailwind's `.transition-colors`
+ * utility (used by links, buttons and rows) lists `outline-color` in its
+ * transition, so on focus the ring was interpolated from the element's text
+ * colour to brand over 150 ms. A link therefore showed a dark ring and an input,
+ * which has no such transition, showed a blue one — two colours for one state.
+ *
+ * This layer is registered after Tailwind's `utilities`, so it wins for exactly
+ * the two declarations that matter. The 2 px width, the style and the 2 px offset
+ * still come from the base rule above, and `focus-visible:outline-none` on the
+ * scroll container keeps its effect because the outline style is not set here.
+ */
+@layer focus-ring {
+  :focus-visible {
+    outline-color: var(--color-brand);
+    transition-property: none;
+  }
+
+  [aria-invalid="true"]:focus-visible {
+    outline-color: var(--color-danger);
+  }
+}
+
+/*
+ * Motion layer (SW-UIX-32).
+ *
+ * Four named animations only: a banner enters (fade + 4 px rise) and leaves
+ * (fade), an inline confirmation reveals (fade + slight downward open) with its
+ * buttons fading in, and nothing else. Durations are the approved ones; every
+ * other transition in the app keeps Tailwind's short colour transition. There
+ * is no animation library and no keyframe that moves content into view on a
+ * route change.
+ */
+@keyframes sw-fade-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sw-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sw-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sw-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Success/error banner: 150 ms in, 150 ms out. */
+.sw-enter {
+  animation: sw-fade-rise 150ms ease-out both;
+}
+
+.sw-exit {
+  animation: sw-fade-out 150ms ease-in both;
+}
+
+/* Inline confirmation: 180 ms reveal, then the controls fade in. */
+.sw-reveal {
+  animation: sw-reveal 180ms ease-out both;
+}
+
+.sw-fade-in {
+  animation: sw-fade 180ms ease-out both;
+}
+
+/*
+ * Skip to content (Wave 4).
+ *
+ * Fixed and translated out of view, so it never takes part in layout: showing
+ * it on focus cannot shift the header, the content or the bottom navigation.
+ */
+.sw-skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 50%;
+  z-index: 50;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  border-radius: 0.75rem;
+  background-color: var(--color-brand);
+  padding: 0 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  color: #ffffff;
+  transform: translate(-50%, calc(-100% - 1rem));
+  transition: transform 150ms ease-out;
+}
+
+.sw-skip-link:focus {
+  transform: translate(-50%, 0);
+  outline-color: #ffffff;
+}
+
+/*
+ * Reduced motion: it is a user setting, so every animation and transition is
+ * made effectively instant rather than removed — states still change, they just
+ * do not move. This also stops the skeleton pulse and the loading spinner.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Receipt printing (Wave 6, 6B-1).
+ *
+ * Scoped to `.receipt-print`. On paper only the receipt document is visible, so
+ * the app shell, the navigation and the print button do not appear. No other
+ * screen uses this class, so every other page keeps its normal print behaviour.
+ */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .receipt-print,
+  .receipt-print * {
+    visibility: visible;
+  }
+
+  .receipt-print {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+}

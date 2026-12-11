@@ -42,6 +42,24 @@ export type CartLine = {
 
 export type CartLineAvailability = ReadonlyMap<string, number>;
 
+/**
+ * Stepper bounds for one cart line (Wave 5B, PS-F3).
+ *
+ * `decrease` never reaches zero or a negative quantity, `increase` stops at the
+ * recorded sellable quantity, and an unknown availability disables the increase
+ * rather than guessing. The rules live here, next to the cart rules they follow,
+ * so the buttons and the quantity field share one definition.
+ */
+export function quantityLimits(
+  quantity: number,
+  available: number | undefined,
+): { canDecrease: boolean; canIncrease: boolean; atMaximum: boolean } {
+  const canDecrease = Number.isInteger(quantity) && quantity > 1;
+  const known = available !== undefined && Number.isFinite(available);
+  const canIncrease = known && quantity < (available as number);
+  return { canDecrease, canIncrease, atMaximum: known && quantity >= (available as number) };
+}
+
 /** A quantity is valid only as a positive whole number (FR-050/051 + BR-04). */
 export function isValidCartQuantity(value: unknown): boolean {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
@@ -157,6 +175,20 @@ export function hasInsufficientStock(
  * and no line exceeds available stock. Eligibility is advisory only — the
  * eventual sale RPC must re-check against live stock.
  */
+/**
+ * TC-POS-04: review is offered only when every line is within the recorded
+ * availability AND no quantity field currently holds an invalid entry. The
+ * cart keeps the last valid quantity, so the figures stay correct; the review
+ * step waits until the typed field is valid again.
+ */
+export function canPreviewCart(
+  lines: readonly CartLine[],
+  availability: CartLineAvailability,
+  invalidLineCount = 0,
+): boolean {
+  return invalidLineCount === 0 && isCartEligibleForPreview(lines, availability);
+}
+
 export function isCartEligibleForPreview(
   lines: readonly CartLine[],
   availability: CartLineAvailability,

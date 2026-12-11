@@ -3,8 +3,9 @@ import type { Metadata } from "next";
 import { AccessRestricted } from "@/components/access-restricted";
 import { AppShell } from "@/components/app-shell";
 import { ProductForm } from "@/components/inventory/product-form";
+import { BackLink } from "@/components/ui/back-link";
 import { createProduct } from "@/app/inventory/actions";
-import { can } from "@/lib/auth/roles";
+import { can, canViewFinancials } from "@/lib/auth/roles";
 import { requireAccount } from "@/lib/auth/session";
 
 export const metadata: Metadata = {
@@ -31,6 +32,7 @@ export default async function NewProductPage() {
 
   return (
     <AppShell title="Add Product" subtitle="Product information. New products start with zero recorded quantity.">
+      <BackLink href="/inventory" label="Inventory" className="mb-4" />
       <ProductForm
         title="Add product"
         submitLabel="Create product"
@@ -44,7 +46,7 @@ export default async function NewProductPage() {
           lowStockLevel: "",
           supplier: "",
         }}
-        backHref="/inventory"
+        showCost={canViewFinancials(account.role)}
       />
     </AppShell>
   );

@@ -1,17 +1,33 @@
+import { AppShell } from "@/components/app-shell";
+import { Skeleton, SkeletonList, SkeletonScreen } from "@/components/ui/skeleton";
+
+/**
+ * Inventory loading state (Wave 4, moved into the shell in Wave 5C).
+ *
+ * The shell is the real one, so the tab bar and the desktop width no longer
+ * disappear while the list is read, and the search and filter row keeps its
+ * geometry so the controls arrive without a jump.
+ */
 export default function InventoryLoading() {
   return (
-    <div
-      className="mx-auto w-full max-w-[390px] px-4 pt-8"
-      aria-busy="true"
-      aria-live="polite"
-    >
-      <div className="h-8 w-40 animate-pulse rounded-lg bg-line/70" />
-      <div className="mt-2 h-4 w-56 animate-pulse rounded-lg bg-line/50" />
-      <div className="mt-6 h-12 animate-pulse rounded-xl bg-line/40" />
-      <div className="mt-3 h-24 animate-pulse rounded-xl bg-line/40" />
-      <div className="mt-3 h-24 animate-pulse rounded-xl bg-line/40" />
-      <div className="mt-3 h-24 animate-pulse rounded-xl bg-line/40" />
-      <span className="sr-only">Loading inventory…</span>
-    </div>
+    <AppShell title="Inventory" subtitle="Products, stock levels and movements." width="wide">
+      <SkeletonScreen label="Loading inventory…">
+        <div className="mb-4 grid grid-cols-2 gap-2">
+          <Skeleton className="h-[52px] rounded-xl" />
+          <Skeleton className="h-[52px] rounded-xl" />
+        </div>
+
+        <section>
+          <Skeleton className="h-12 rounded-xl" />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Skeleton className="h-[44px] w-16 rounded-full" />
+            <Skeleton className="h-[44px] w-24 rounded-full" />
+            <Skeleton className="h-[44px] w-24 rounded-full" />
+            <Skeleton className="h-[44px] w-20 rounded-full" />
+          </div>
+          <SkeletonList className="mt-4" rows={4} />
+        </section>
+      </SkeletonScreen>
+    </AppShell>
   );
 }

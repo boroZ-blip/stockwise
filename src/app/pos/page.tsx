@@ -9,6 +9,11 @@ import { requireAccount } from "@/lib/auth/session";
 import { listProducts } from "@/lib/inventory/queries";
 import { createClient } from "@/lib/supabase/server";
 import type { PaymentMethodOption } from "@/lib/pos/sale";
+import {
+  PROPOSAL_CART_PARAM,
+  decodeProposalCart,
+  hydrateProposalCart,
+} from "@/lib/ai/proposal";
 
 export const metadata: Metadata = {
   title: "Point of Sale",
@@ -28,7 +33,9 @@ export const metadata: Metadata = {
  * (`src/app/pos/actions.ts`). The cart is in-memory only and clears only
  * after a confirmed success.
  */
-export default async function PosPage() {
+export default async function PosPage(
+  { searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {},
+) {
   const account = await requireAccount();
 
   if (!can(account.role, "sale.record")) {
@@ -38,6 +45,15 @@ export default async function PosPage() {
       </AppShell>
     );
   }
+
+  // Phase 4 handoff: the AI proposal travels as a small, strictly decoded
+  // token. Only product id, quantity and the reviewed unit price are accepted;
+  // names, totals and availability are re-derived from the current records.
+  const params = searchParams ? await searchParams : {};
+  const rawToken = params[PROPOSAL_CART_PARAM];
+  const token = Array.isArray(rawToken) ? rawToken[0] : rawToken;
+  const decodedCart = token === undefined ? null : decodeProposalCart(token);
+  const handoffUnreadable = token !== undefined && decodedCart === null;
 
   const result = await listProducts();
 
@@ -61,10 +77,44 @@ export default async function PosPage() {
             methodName: row.method_name,
           }));
 
+  const hydrated = decodedCart === null ? null : hydrateProposalCart(decodedCart, result.status === "ok" ? result.products : []);
+  const missingProducts = hydrated?.missing ?? [];
+  const returnTo = decodedCart?.sessionId ? `/ai/${decodedCart.sessionId}` : undefined;
+
+  const notice = handoffUnreadable
+    ? {
+        tone: "warning" as const,
+        message: "That AI proposal link could not be read, so nothing was added to the cart. Return to the conversation and prepare the sale again.",
+        returnTo: undefined,
+      }
+    : missingProducts.length > 0
+      ? {
+          tone: "warning" as const,
+          message:
+            missingProducts.length === 1
+              ? "The AI proposal includes a product that is no longer available, so it was not loaded. Prepare the sale again from the conversation."
+              : "The AI proposal includes products that are no longer available, so it was not loaded. Prepare the sale again from the conversation.",
+          returnTo,
+        }
+      : hydrated !== null && hydrated.lines.length > 0
+        ? {
+            tone: "info" as const,
+            message:
+              "Cart loaded from an AI proposal. Nothing has been recorded — review it, then confirm the sale as usual.",
+            returnTo,
+          }
+        : undefined;
+
+  const initialLines = hydrated !== null && missingProducts.length === 0 ? hydrated.lines : [];
   const blocked = result.status === "error" || paymentMethods.length === 0;
 
   return (
-    <AppShell title="Point of Sale" subtitle="Search products and record a sale.">
+    <AppShell
+      title="Point of Sale"
+      subtitle="Search products and record a sale."
+      // Wave 5B: from `lg` the picker and the cart sit side by side.
+      width="wide"
+    >
       {blocked ? (
         <section className="rounded-xl border border-line bg-surface p-4">
           <h2 className="text-base font-semibold leading-6 text-ink">Point of sale unavailable</h2>
@@ -87,7 +137,12 @@ export default async function PosPage() {
           </p>
         </section>
       ) : (
-        <PosClient products={result.products} paymentMethods={paymentMethods} />
+        <PosClient
+          products={result.products}
+          paymentMethods={paymentMethods}
+          initialLines={initialLines}
+          notice={notice}
+        />
       )}
     </AppShell>
   );

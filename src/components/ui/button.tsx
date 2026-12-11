@@ -13,16 +13,23 @@ type Variant = "primary" | "secondary" | "ghost";
 const HEIGHTS = {
   default: "min-h-[54px]",
   auth: "min-h-[52px]",
+  /** Row and card actions keep the 44 px touch target (SW-UIX-27). */
+  compact: "min-h-[44px]",
 } as const;
 
 export type ButtonHeight = keyof typeof HEIGHTS;
 
+// A disabled control must not wear the primary fill (Wave 5C, A-05): at 60 %
+// brand it still read as an available action. It now returns to the neutral
+// `chip` surface with `muted` text, which is the same treatment the AI composer's
+// send button already used, and keeps the text at 4.6:1 on the chip tint.
 const VARIANTS: Record<Variant, string> = {
   primary:
-    "bg-brand text-white hover:bg-brand-strong active:bg-brand-strong disabled:bg-brand/60",
+    "bg-brand text-white hover:bg-brand-strong active:bg-brand-strong disabled:bg-chip disabled:text-muted",
   secondary:
-    "border border-line bg-surface text-ink hover:bg-chip active:bg-chip disabled:text-muted",
-  ghost: "text-brand hover:bg-brand-soft active:bg-brand-soft/70",
+    "border border-line bg-surface text-ink hover:bg-chip active:bg-chip disabled:border-line disabled:bg-surface disabled:text-muted",
+  ghost:
+    "text-brand hover:bg-brand-soft active:bg-brand-soft/70 disabled:text-muted disabled:hover:bg-transparent",
 };
 
 export function buttonClasses(

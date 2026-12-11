@@ -10,9 +10,17 @@
 
 import type { AiAnswer } from "@/lib/ai/respond";
 
-export const AI_MESSAGE_VERSION = 1;
+export const AI_MESSAGE_VERSION = 2;
 
-export function serializeAnswer(answer: Pick<AiAnswer, "title" | "body" | "rows" | "footnote" | "restricted">): string {
+/**
+ * Phase 4: a proposal travelled inside the same envelope as the rest of the
+ * assistant reply, so it lives in the conversation transcript exactly like any
+ * other answer — no proposal table and no business record. Version 1 envelopes
+ * (no `proposal`) still read correctly.
+ */
+export function serializeAnswer(
+  answer: Pick<AiAnswer, "title" | "body" | "rows" | "footnote" | "restricted" | "proposal">,
+): string {
   return JSON.stringify({
     v: AI_MESSAGE_VERSION,
     title: answer.title,
@@ -20,5 +28,6 @@ export function serializeAnswer(answer: Pick<AiAnswer, "title" | "body" | "rows"
     rows: answer.rows,
     footnote: answer.footnote,
     restricted: answer.restricted,
+    proposal: answer.proposal ?? null,
   });
 }

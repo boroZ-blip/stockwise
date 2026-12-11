@@ -1,14 +1,26 @@
 "use client";
 
-import { formatPeso } from "@/lib/inventory/model";
-import { cashChange, type PaymentMethodOption, type SaleResult } from "@/lib/pos/sale";
+import { SaleReceipt } from "@/components/receipt/sale-receipt";
+import { SuccessCheckIcon } from "@/components/figma-icons";
+import { receiptPropsFromSale } from "@/lib/pos/receipt";
+import type { PaymentMethodOption, SaleResult } from "@/lib/pos/sale";
+import { formatBusinessDateTime } from "@/lib/time/business-time";
 
 /**
  * POS-2 receipt display (FR-073/074).
  *
  * Renders only the validated RPC result — the authoritative charged amounts,
  * never cart estimates. Cash change is the approved display-only derivation
- * (POS2-P3): computed here, never stored.
+ * (POS2-P3), computed by `receiptPropsFromSale`, never stored.
+ *
+ * Wave 6 (6B-1): the document itself is now the shared `SaleReceipt`, so the
+ * screen a Cashier sees at checkout and the receipt a Manager re-opens later are
+ * one component and cannot drift apart. This wrapper keeps the POS-only success
+ * treatment (the recorded strip, the heading and the sale/date line).
+ *
+ * SW-UIX-30: line and payment figures are metric rows with right-aligned
+ * tabular numbers, and the change due is the emphasised row because it is what
+ * the cashier hands back.
  */
 export function ReceiptView({
   sale,
@@ -20,50 +32,34 @@ export function ReceiptView({
   const method =
     paymentMethods.find((option) => option.paymentMethodId === sale.paymentMethodId)?.methodName ??
     `Method ${sale.paymentMethodId}`;
-  const change = cashChange(sale.payment.amountReceived, sale.payment.amountCharged);
+  const receipt = receiptPropsFromSale(sale, method);
 
   return (
-    <section aria-labelledby="receipt-heading" className="rounded-xl border border-line bg-surface p-4">
-      <h2 id="receipt-heading" className="text-base font-semibold leading-6 text-ink">
+    <section
+      aria-labelledby="receipt-heading"
+      className="overflow-hidden rounded-xl border border-line bg-surface p-4 pt-0"
+    >
+      {/*
+        The recorded counterpart of the proposal strip (SW-UIX-35): this money
+        has been written, so the card carries the success treatment.
+      */}
+      <div className="-mx-4 mb-3 flex items-center gap-2 border-b border-line bg-success-soft px-4 py-2">
+        <SuccessCheckIcon className="size-4 shrink-0 text-success" />
+        <p className="text-xs font-semibold leading-4 text-success">Recorded</p>
+      </div>
+
+      <h2 id="receipt-heading" className="text-lg font-semibold leading-6 text-ink">
         Sale recorded
       </h2>
       <p className="mt-1 text-sm leading-5 text-body">
         Sale {sale.saleId}
         {sale.receiptId ? ` • Receipt ${sale.receiptId}` : ""} •{" "}
-        <time dateTime={sale.saleDatetime}>{sale.saleDatetime.slice(0, 10)}</time>
+        <time dateTime={sale.saleDatetime}>{formatBusinessDateTime(sale.saleDatetime)}</time>
       </p>
 
-      <ul className="mt-3 divide-y divide-line">
-        {sale.lines.map((line) => (
-          <li key={line.productId} className="flex items-baseline justify-between gap-3 py-2">
-            <span className="min-w-0 text-sm leading-5 text-body">
-              {line.productName} • {line.variant} × {line.quantity} @ {formatPeso(line.unitPrice)}
-            </span>
-            <span className="shrink-0 text-sm font-semibold leading-5 text-ink">
-              {formatPeso(line.lineTotal)}
-            </span>
-          </li>
-        ))}
-      </ul>
-
-      <dl className="mt-3 space-y-1 border-t border-line pt-3 text-sm leading-5">
-        <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-body">Total charged</dt>
-          <dd className="font-semibold text-ink">{formatPeso(sale.payment.amountCharged)}</dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-body">Payment method</dt>
-          <dd className="text-ink">{method}</dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-body">Amount received</dt>
-          <dd className="text-ink">{formatPeso(sale.payment.amountReceived)}</dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-3">
-          <dt className="text-body">Change</dt>
-          <dd className="text-ink">{formatPeso(change)}</dd>
-        </div>
-      </dl>
+      <div className="mt-3">
+        <SaleReceipt {...receipt} showHeader={false} bare />
+      </div>
     </section>
   );
 }

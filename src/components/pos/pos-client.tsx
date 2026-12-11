@@ -1,16 +1,22 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useMemo, useState } from "react";
 
 import { CartPanel } from "@/components/pos/cart-panel";
+import { CartSummaryBar } from "@/components/pos/cart-summary-bar";
 import { ProductPicker } from "@/components/pos/product-picker";
 import { ReceiptView } from "@/components/pos/receipt-view";
 import { completeSale, type SaleActionState } from "@/app/pos/actions";
+import { AlertBanner } from "@/components/ui/alert-banner";
+import { buttonClasses } from "@/components/ui/button";
+import { MetricRow } from "@/components/ui/metric-row";
+import { Money } from "@/components/ui/money";
 import { formatPeso, type ProductSummary } from "@/lib/inventory/model";
 import {
   addToCart,
+  canPreviewCart,
   cartTotal,
-  isCartEligibleForPreview,
   removeFromCart,
   setLineQuantity,
   type CartLine,
@@ -30,14 +36,29 @@ const INITIAL_STATE: SaleActionState = { status: "idle" };
  * attempt (after success, or when the cashier starts over). The cart is
  * cleared only after a confirmed success; every failure preserves it.
  */
+export type PosNotice = {
+  tone: "info" | "warning";
+  message: string;
+  /** Present when the cart came from an AI conversation. */
+  returnTo?: string;
+};
+
 export function PosClient({
   products,
   paymentMethods,
+  initialLines,
+  notice,
 }: {
   products: readonly ProductSummary[];
   paymentMethods: readonly PaymentMethodOption[];
+  /** Phase 4: a reviewed AI proposal handed off for normal POS review. */
+  initialLines?: readonly CartLine[];
+  notice?: PosNotice;
 }) {
-  const [lines, setLines] = useState<CartLine[]>([]);
+  const [lines, setLines] = useState<CartLine[]>(() => [...(initialLines ?? [])]);
+  // TC-POS-04: lines whose quantity field currently holds an invalid entry.
+  // Review stays closed until every typed field is valid again.
+  const [invalidLines, setInvalidLines] = useState<ReadonlySet<string>>(() => new Set());
   const [phase, setPhase] = useState<"cart" | "review">("cart");
   const [paymentMethodId, setPaymentMethodId] = useState<number>(
     paymentMethods[0]?.paymentMethodId ?? 0,
@@ -55,12 +76,12 @@ export function PosClient({
   const [state, formAction, isPending] = useActionState(completeSale, INITIAL_STATE);
 
   const availability: CartLineAvailability = useMemo(
-    () => new Map(products.map((product) => [product.productId, product.recordedQuantity])),
+    () => new Map(products.map((product) => [product.productId, product.sellableQuantity])),
     [products],
   );
 
   const total = cartTotal(lines);
-  const eligible = isCartEligibleForPreview(lines, availability);
+  const canReview = canPreviewCart(lines, availability, invalidLines.size);
   const method = paymentMethods.find((option) => option.paymentMethodId === paymentMethodId);
   const isCash = method?.methodName === "cash";
   const receivedNumber = amountReceived.trim() === "" ? null : Number(amountReceived);
@@ -89,7 +110,7 @@ export function PosClient({
             setLines([]);
             startNewAttempt();
           }}
-          className="inline-flex min-h-[54px] w-full items-center justify-center rounded-xl bg-brand px-4 text-base font-semibold text-white transition-colors hover:bg-brand-strong"
+          className={buttonClasses("primary", "w-full")}
         >
           New sale
         </button>
@@ -97,49 +118,93 @@ export function PosClient({
     );
   }
 
+  const unitCount = lines.reduce((sum, line) => sum + line.quantity, 0);
+
   return (
-    <div className="space-y-4">
+    <div>
+      <div className="space-y-4">
+      {phase === "cart" && notice ? (
+        <AlertBanner
+          key={notice.message}
+          tone={notice.tone === "warning" ? "warning" : "info"}
+          message={notice.message}
+          action={
+            notice.returnTo ? (
+              <Link
+                href={notice.returnTo}
+                className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand"
+              >
+                Back to the AI conversation
+              </Link>
+            ) : null
+          }
+        />
+      ) : null}
+
       {phase === "cart" ? (
-        <>
-          <ProductPicker
-            products={products}
-            onAdd={(product) =>
-              setLines((current) =>
-                addToCart(current, {
-                  productId: product.productId,
-                  productName: product.productName,
-                  variant: product.variant,
-                  sellingPrice: product.sellingPrice,
-                  recordedQuantity: product.recordedQuantity,
-                }),
-              )
-            }
-          />
+        /* Wave 5B: from `lg` the picker and the cart sit side by side, so the
+           cashier no longer scrolls between them. Below `lg` the order is the
+           unchanged mobile stack: picker, cart, review. */
+        <div className="space-y-4 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-6 lg:space-y-0">
+          <div className="min-w-0">
+            <ProductPicker
+              products={products}
+              onAdd={(product) =>
+                setLines((current) =>
+                  addToCart(current, {
+                    productId: product.productId,
+                    productName: product.productName,
+                    variant: product.variant,
+                    sellingPrice: product.sellingPrice,
+                    recordedQuantity: product.sellableQuantity,
+                  }),
+                )
+              }
+            />
+          </div>
 
-          <CartPanel
-            lines={lines}
-            availability={availability}
-            onQuantity={(productId, quantity) =>
-              setLines((current) => setLineQuantity(current, productId, quantity))
-            }
-            onRemove={(productId) =>
-              setLines((current) => removeFromCart(current, productId))
-            }
-          />
+          <div className="min-w-0 space-y-4 lg:sticky lg:top-4">
+            <CartPanel
+              lines={lines}
+              availability={availability}
+              onQuantity={(productId, quantity) =>
+                setLines((current) => setLineQuantity(current, productId, quantity))
+              }
+              onRemove={(productId) => {
+                setLines((current) => removeFromCart(current, productId));
+                setInvalidLines((current) => {
+                  const next = new Set(current);
+                  next.delete(productId);
+                  return next;
+                });
+              }}
+              onInvalidChange={(productId, invalid) =>
+                setInvalidLines((current) => {
+                  const next = new Set(current);
+                  if (invalid) next.add(productId);
+                  else next.delete(productId);
+                  return next;
+                })
+              }
+            />
 
-          {lines.length > 0 ? (
-            <button
-              type="button"
-              disabled={!eligible}
-              onClick={() => setPhase("review")}
-              className="inline-flex min-h-[54px] w-full items-center justify-center rounded-xl bg-brand px-4 text-base font-semibold text-white transition-colors hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Review sale
-            </button>
-          ) : null}
-        </>
+            {lines.length > 0 ? (
+              <button
+                type="button"
+                disabled={!canReview}
+                onClick={() => setPhase("review")}
+                className={buttonClasses("primary", "w-full")}
+              >
+                Review sale
+              </button>
+            ) : null}
+          </div>
+        </div>
       ) : (
-        <form action={formAction} className="space-y-4">
+        <form
+          action={formAction}
+          className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start lg:gap-6"
+        >
           <input type="hidden" name="clientReference" value={checkoutKey} />
           <input
             type="hidden"
@@ -154,25 +219,32 @@ export function PosClient({
           />
 
           <section aria-labelledby="review-heading" className="rounded-xl border border-line bg-surface p-4">
-            <h2 id="review-heading" className="text-base font-semibold leading-6 text-ink">
+            <h2 id="review-heading" className="text-lg font-semibold leading-6 text-ink">
               Review sale
             </h2>
             <ul className="mt-2 divide-y divide-line">
               {lines.map((line) => (
-                <li key={line.productId} className="flex items-baseline justify-between gap-3 py-2">
-                  <span className="min-w-0 text-sm leading-5 text-body">
-                    {line.productName} • {line.variant} × {line.quantity} @ {formatPeso(line.unitPrice)}
-                  </span>
-                  <span className="shrink-0 text-sm font-semibold leading-5 text-ink">
-                    {formatPeso(line.unitPrice * line.quantity)}
-                  </span>
+                <li key={line.productId} className="py-2">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="line-clamp-2 break-words text-sm font-medium leading-5 text-ink">
+                        {line.productName}
+                      </span>
+                      <span className="mt-0.5 block text-xs leading-4 text-muted tabular-nums">
+                        {line.variant} • {line.quantity} × {formatPeso(line.unitPrice)}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-sm font-semibold leading-5 text-ink tabular-nums">
+                      {formatPeso(line.unitPrice * line.quantity)}
+                    </span>
+                  </div>
                 </li>
               ))}
             </ul>
-            <div className="mt-3 flex items-baseline justify-between border-t border-line pt-3">
-              <p className="text-sm leading-5 text-body">Total due</p>
-              <p className="text-lg font-semibold leading-6 text-ink">{formatPeso(total)}</p>
-            </div>
+            <dl className="mt-3 divide-y divide-line border-t border-line pt-2">
+              <MetricRow label="Units" value={String(lines.reduce((sum, line) => sum + line.quantity, 0))} />
+              <MetricRow label="Total due" value={<Money value={total} />} emphasis />
+            </dl>
             <p className="mt-2 text-sm leading-relaxed text-body">
               Confirming records this sale exactly as shown: the recorded prices, quantities, and
               total are re-validated when you confirm. If a price or quantity changed, the sale
@@ -181,7 +253,7 @@ export function PosClient({
           </section>
 
           <section aria-labelledby="payment-heading" className="rounded-xl border border-line bg-surface p-4">
-            <h2 id="payment-heading" className="text-base font-semibold leading-6 text-ink">
+            <h2 id="payment-heading" className="text-lg font-semibold leading-6 text-ink">
               Payment
             </h2>
 
@@ -214,12 +286,25 @@ export function PosClient({
                 onChange={(event) => setAmountReceived(event.target.value)}
                 className="mt-1 h-12 w-full rounded-xl border border-line bg-surface px-3 text-base text-ink"
               />
-              <span className="mt-1 block">
-                {isCash && receivedValid
-                  ? `Change due: ${formatPeso(cashChange(receivedNumber, total))}`
+              <span className="mt-1 block text-sm leading-5 text-body">
+                {isCash
+                  ? "For cash, enter the amount the customer handed over."
                   : "For e-wallet, enter the amount charged for the transaction."}
               </span>
             </label>
+
+            <dl className="mt-3 divide-y divide-line border-t border-line pt-2">
+              <MetricRow label="Sale total" value={<Money value={total} />} />
+              <MetricRow
+                label="Amount received"
+                value={receivedValid ? <Money value={receivedNumber} /> : "—"}
+              />
+              <MetricRow
+                label="Change due"
+                value={isCash && receivedValid ? <Money value={cashChange(receivedNumber, total)} /> : "—"}
+                emphasis
+              />
+            </dl>
 
             {!isCash ? (
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -268,35 +353,61 @@ export function PosClient({
           </section>
 
           {state.status !== "idle" && state.status !== "ok" ? (
-            <p role="alert" className="rounded-xl border border-line bg-surface p-4 text-sm leading-relaxed text-danger">
-              {state.message}
-            </p>
+            <AlertBanner
+              key={state.message}
+              tone="error"
+              message={state.message}
+              focusOnAppear
+              className="lg:col-span-2"
+            />
           ) : null}
           {state.status === "ok" ? (
-            <p role="status" className="text-sm leading-relaxed text-body">
-              Sale recorded. Showing the receipt.
-            </p>
+            <AlertBanner
+              tone="success"
+              message="Sale recorded. Showing the receipt."
+              dismissible={false}
+              className="lg:col-span-2"
+            />
           ) : null}
 
-          <div className="flex gap-3">
+          <div className="flex gap-3 lg:col-span-2">
             <button
               type="button"
               onClick={() => setPhase("cart")}
               disabled={isPending}
-              className="inline-flex min-h-[54px] flex-1 items-center justify-center rounded-xl border border-brand bg-surface px-4 text-base font-semibold text-brand disabled:opacity-50"
+              className={buttonClasses("secondary", "flex-1")}
             >
               Back to cart
             </button>
             <button
               type="submit"
               disabled={isPending || !receivedValid}
-              className="inline-flex min-h-[54px] flex-[2] items-center justify-center rounded-xl bg-brand px-4 text-base font-semibold text-white transition-colors hover:bg-brand-strong disabled:cursor-not-allowed disabled:opacity-50"
+              className={buttonClasses("primary", "flex-[2]")}
             >
               {isPending ? "Recording…" : `Confirm sale ${formatPeso(total)}`}
             </button>
           </div>
         </form>
       )}
+      </div>
+
+      {/*
+        Sticky cart summary (Wave 5B, PS-F1/PS-F2). It sits above the bottom
+        navigation inside the scrolling column, so it never covers the nav and
+        needs no fixed offset. It is a compact summary only: the same `lines`
+        array and the same `cartTotal()` produce these figures, so there is no
+        second cart state. It also shows an empty cart ("0 units · ₱0", review
+        disabled), so the cart state is never a scroll away. Hidden from `lg`,
+        where the cart panel is visible beside the picker.
+      */}
+      {phase === "cart" ? (
+        <CartSummaryBar
+          unitCount={unitCount}
+          total={total}
+          canReview={canReview}
+          onReview={() => setPhase("review")}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,6 +1,6 @@
-import Link from "next/link";
-
 import { AlertIcon } from "@/components/figma-icons";
+import { LinkButton } from "@/components/ui/link-button";
+import { SectionHeading } from "@/components/ui/section-heading";
 import type { Role } from "@/lib/auth/roles";
 
 /**
@@ -24,19 +24,16 @@ export function AccessRestricted({ role, section }: { role: Role; section: strin
       <span className="mx-auto flex size-11 items-center justify-center rounded-xl bg-brand-soft">
         <AlertIcon className="size-6 text-brand" />
       </span>
-      <h2 id="access-restricted-title" className="mt-3 text-lg font-semibold leading-6 text-ink">
+      <SectionHeading id="access-restricted-title" className="mt-3">
         No access to {section}
-      </h2>
+      </SectionHeading>
       <p className="mt-2 text-sm leading-relaxed text-body">
         Your role ({role}) doesn&apos;t include {section}. Ask the Owner or Manager if you need access
         to this section.
       </p>
-      <Link
-        href="/dashboard"
-        className="mt-5 inline-flex min-h-[54px] w-full items-center justify-center rounded-xl bg-brand px-4 text-base font-semibold text-white transition-colors hover:bg-brand-strong"
-      >
+      <LinkButton href="/dashboard" className="mt-5 w-full">
         Back to Dashboard
-      </Link>
+      </LinkButton>
     </section>
   );
 }

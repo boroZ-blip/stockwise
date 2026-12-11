@@ -7,16 +7,23 @@
  * itself:
  *  - products come from `list_products()` (M2.2 role projection: cost, supplier
  *    and the raw low-stock level are null for roles that may not see them);
+ *  - recorded product cost is fetched only for a role that holds `finance.view`
+ *    (Owner only, D2-1) and only for the financial intent. The database already
+ *    returns `null` costs to every other role, so this is belt-and-braces, not
+ *    the only control: a Manager's fact set never contains a cost at all;
  *  - sales are read through the `sale` / `sale_line_item` policies, which are
  *    `can_read_sale` — Owner/Manager see all, a Cashier sees only their own;
- *  - movements and count lines use their existing active-account policies.
+ *  - movements and count sessions/lines use the Phase 1 (M-3) role-gated
+ *    read RPCs (`list_stock_movements`, `list_inventory_counts`,
+ *    `get_inventory_count`); Cashier is denied server-side, so the assistant
+ *    never receives general movement/count data for a Cashier caller.
  *
  * The AI answers only with what this module returns, so a prompt cannot reach
  * data the role could not already read on its own screens.
  */
 
-import type { Role } from "@/lib/auth/roles";
-import { listProducts } from "@/lib/inventory/queries";
+import { can, type Role } from "@/lib/auth/roles";
+import { listProductCosts, listProducts } from "@/lib/inventory/queries";
 import { listMovements, type StockMovement } from "@/lib/inventory/movements";
 import { listTopSellers, summarizeSales, listTodaySales } from "@/lib/reports/queries";
 import { createClient } from "@/lib/supabase/server";
@@ -26,7 +33,12 @@ export type ProductFact = {
   name: string;
   brand: string | null;
   variant: string;
+  /** Sellable quantity (available to sell). */
   quantity: number;
+  /** Physical on-hand quantity. */
+  onHandQuantity: number;
+  /** Quarantined quantity (unavailable for sale). */
+  quarantinedQuantity: number;
   /** Null when the role's projection withholds the raw threshold. */
   lowStockLevel: number | null;
   isLowStock: boolean;
@@ -84,20 +96,29 @@ function isCountDiff(value: unknown): value is CountDiffFact {
  */
 export async function collectFacts(
   role: Role,
-  options: { wantSales: boolean; wantMovements: boolean; wantProducts?: boolean },
+  options: {
+    wantSales: boolean;
+    wantMovements: boolean;
+    wantProducts?: boolean;
+    /** D2-1: recorded costs, only ever requested for the Owner financial intent. */
+    wantFinancials?: boolean;
+  },
 ): Promise<AiFacts> {
   const wantProducts = options.wantProducts ?? true;
+  const wantCosts = options.wantFinancials === true && can(role, "finance.view");
 
   const productsPromise = wantProducts ? listProducts() : Promise.resolve(null);
+  const costsPromise = wantCosts ? listProductCosts() : Promise.resolve(null);
   const salesPromise = options.wantSales ? collectSales(role) : Promise.resolve<SalesFacts>({ available: false, reason: "not-permitted" });
   const movementsPromise = options.wantMovements ? listMovements(30) : Promise.resolve(null);
   const countsPromise = options.wantMovements ? collectCounts() : Promise.resolve({ sessions: 0, differences: [], available: false });
 
-  const [productsResult, sales, movementsResult, counts] = await Promise.all([
+  const [productsResult, sales, movementsResult, counts, costs] = await Promise.all([
     productsPromise,
     salesPromise,
     movementsPromise,
     countsPromise,
+    costsPromise,
   ]);
 
   const products: AiFacts["products"] =
@@ -111,12 +132,14 @@ export async function collectFacts(
               name: p.productName,
               brand: p.brandName,
               variant: p.variant,
-              quantity: p.recordedQuantity,
+              quantity: p.sellableQuantity,
+              onHandQuantity: p.recordedQuantity,
+              quarantinedQuantity: p.quarantinedQuantity,
               lowStockLevel: p.lowStockLevel,
               isLowStock: p.isLowStock,
               sellingPrice: p.sellingPrice,
-              // The list projection never carries cost/supplier; detail does.
-              cost: null,
+              // D2-1: present only when this role was allowed to fetch it (Owner).
+              cost: costs?.get(p.productId) ?? null,
               supplier: null,
             })),
           }
@@ -164,20 +187,31 @@ async function collectSales(role: Role): Promise<SalesFacts> {
 async function collectCounts(): Promise<{ sessions: number; differences: CountDiffFact[]; available: boolean }> {
   const supabase = await createClient();
 
-  const [sessionsResult, lineResult] = await Promise.all([
-    supabase.from("inventory_count").select("count_id", { count: "exact", head: true }),
-    supabase
-      .from("count_line")
-      .select("product_id, system_quantity, counted_quantity, difference")
-      .limit(50),
-  ]);
-
-  if (sessionsResult.error || lineResult.error) {
+  const listResult = await supabase.rpc("list_inventory_counts", { p_limit: 50 });
+  if (listResult.error || !Array.isArray(listResult.data)) {
     return { sessions: 0, differences: [], available: false };
   }
 
+  const counts = listResult.data as { count_id?: unknown }[];
+  if (counts.length === 0) {
+    return { sessions: 0, differences: [], available: true };
+  }
+
+  const latestId = typeof counts[0]?.count_id === "number" || typeof counts[0]?.count_id === "string"
+    ? Number(counts[0].count_id)
+    : null;
+  if (latestId === null || Number.isNaN(latestId)) {
+    return { sessions: counts.length, differences: [], available: false };
+  }
+
+  const detailResult = await supabase.rpc("get_inventory_count", { p_count_id: latestId });
+  const lines = (detailResult.data as { lines?: unknown } | null)?.lines;
+  if (detailResult.error || !Array.isArray(lines)) {
+    return { sessions: counts.length, differences: [], available: false };
+  }
+
   const differences: CountDiffFact[] = [];
-  for (const row of lineResult.data ?? []) {
+  for (const row of lines) {
     if (!isCountDiff(row)) continue;
     const record = row as Record<string, unknown>;
     const productId = record.product_id;
@@ -192,5 +226,5 @@ async function collectCounts(): Promise<{ sessions: number; differences: CountDi
     });
   }
 
-  return { sessions: sessionsResult.count ?? 0, differences, available: true };
+  return { sessions: counts.length, differences, available: true };
 }

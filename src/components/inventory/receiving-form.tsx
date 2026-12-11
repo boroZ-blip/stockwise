@@ -1,10 +1,15 @@
 "use client";
 
-import Link from "next/link";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState, type FormEvent } from "react";
 
 import type { ReceivingActionState } from "@/app/inventory/movements/actions";
 import { recordReceived } from "@/app/inventory/movements/actions";
+import { PackageIcon } from "@/components/figma-icons";
+import { AlertBanner } from "@/components/ui/alert-banner";
+import { buttonClasses } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { fieldClass } from "@/components/ui/field";
+import { useFocusFirstInvalid } from "@/components/ui/invalid-focus";
 import type {
   ReceivingFormErrors,
   ReceivingFormValues,
@@ -16,9 +21,11 @@ import { newReceivingReference } from "@/lib/inventory/receiving";
  *
  * Fields and their requirement sources: product + quantity (FR-039), date
  * (FR-040), supplier / purchase cost / reference-or-receipt number
- * (FR-041). Damaged / missing / adjustment types are drawn as disabled
- * type rows with an explicit note: those writes remain pending unresolved
- * M3 decisions (U-2/U-3) and are not offered half-built.
+ * (FR-041, Owner-only under D2-1 — for other roles the field is not rendered
+ * at all, not hidden or disabled). Damaged / missing movements are recorded
+ * on the dedicated
+ * `?type=damaged|missing` form; adjustment movements go through the count
+ * authorization workflow (I08) and are never offered here.
  */
 
 type ProductOption = { productId: string; label: string };
@@ -31,6 +38,16 @@ const FIELD_LABELS: Record<keyof ReceivingFormValues, string> = {
   referenceNumber: "Reference or receipt number",
   receivedDate: "Date received",
 };
+
+/** Field order used to focus the first invalid field (SW-UIX-03). */
+const FIELD_ORDER: readonly (keyof ReceivingFormValues)[] = [
+  "productId",
+  "quantity",
+  "receivedDate",
+  "supplier",
+  "purchaseCost",
+  "referenceNumber",
+];
 
 function FieldRow({
   field,
@@ -57,7 +74,7 @@ function FieldRow({
           defaultValue={values[field]}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${id}-error` : undefined}
-          className="mt-1 block w-full min-h-[48px] rounded-xl border border-line bg-surface px-3 text-base text-ink"
+          className={fieldClass(Boolean(error))}
         />
         {error ? (
           <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-danger">
@@ -86,7 +103,7 @@ function FieldRow({
               ? "decimal"
               : undefined
         }
-        className="mt-1 block w-full min-h-[48px] rounded-xl border border-line bg-surface px-3 text-base text-ink"
+        className={fieldClass(Boolean(error))}
       />
       {error ? (
         <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-danger">
@@ -101,12 +118,18 @@ export function ReceivingForm({
   products,
   productsError,
   initial,
-  backHref,
+  showPurchaseCost,
 }: {
   products: ProductOption[];
   productsError: boolean;
   initial: ReceivingFormValues;
-  backHref: string;
+  /**
+   * D2-1: purchase cost is Owner-only. A Manager (or Inventory Staff) does not
+   * render the field and submits no cost; the RPC stores NULL and the product's
+   * recorded cost is untouched. The server action derives the same flag from
+   * the signed-in account, and the RPC rejects a submitted cost with 42501.
+   */
+  showPurchaseCost: boolean;
 }) {
   const [state, formAction, isPending] = useActionState(recordReceived, {
     status: "idle",
@@ -118,55 +141,44 @@ export function ReceivingForm({
 
   const values = state.values ?? initial;
   const errors: ReceivingFormErrors = state.errors ?? {};
+  useFocusFirstInvalid(state.errors ?? null, FIELD_ORDER);
+
+  /*
+   * OBS-05: React resets an uncontrolled form after a server action, and a
+   * native reset puts every <select> back on its first option. The inputs keep
+   * the submitted values because they carry a defaultValue, but the product
+   * select lost the chosen product. A new key remounts the form once per
+   * rejected attempt, so every field — including the select — is rebuilt from
+   * the values the server handed back.
+   */
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    startTransition(() => formAction(formData));
+  }
 
   return (
     <div className="space-y-4">
-      <fieldset className="rounded-xl border border-line bg-surface p-4">
-        <legend className="px-1 text-sm font-medium text-ink">Movement type</legend>
-        <div className="mt-1 space-y-2">
-          <label className="flex items-center gap-2 text-base font-medium text-ink">
-            <input type="radio" name="movementType" value="received" defaultChecked />
-            Received
-          </label>
-          <label className="flex items-center gap-2 text-base text-body opacity-60">
-            <input type="radio" name="movementType" value="damaged" disabled />
-            Damaged — not yet available
-          </label>
-          <label className="flex items-center gap-2 text-base text-body opacity-60">
-            <input type="radio" name="movementType" value="missing" disabled />
-            Missing — not yet available
-          </label>
-          <label className="flex items-center gap-2 text-base text-body opacity-60">
-            <input type="radio" name="movementType" value="adjustment" disabled />
-            Adjustment — not yet available
-          </label>
-        </div>
-        <p className="mt-3 text-sm leading-relaxed text-body">
-          Only received stock can be recorded right now. Damaged, missing, and
-          adjustment movements need approval workflows that are not part of this release.
-        </p>
-      </fieldset>
-
       {productsError || products.length === 0 ? (
-        <section className="rounded-xl border border-line bg-surface p-4">
-          <h2 className="text-base font-semibold leading-6 text-ink">No products available</h2>
-          <p className="mt-2 text-sm leading-relaxed text-body">
-            {productsError
+        <EmptyState
+          icon={PackageIcon}
+          title="No products available"
+          description={
+            productsError
               ? "The product list could not be loaded. Check the connection and try again."
-              : "No products exist yet. Add a product before recording received stock."}
-          </p>
-        </section>
+              : "No products exist yet. Add a product before recording received stock."
+          }
+        />
       ) : (
         <>
           {state.status !== "idle" && state.message ? (
-            <section role="alert" className="rounded-xl border border-line bg-surface p-4">
-              <h2 className="text-base font-semibold leading-6 text-ink">Record stock</h2>
-              <p className="mt-2 text-sm leading-relaxed text-body">{state.message}</p>
-            </section>
+            <AlertBanner tone="error" message={state.message} />
           ) : null}
 
-          <form action={formAction} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <input type="hidden" name="clientReference" value={clientReference} />
+            {/* The type is chosen on the page; keep the submitted value unchanged. */}
+            <input type="hidden" name="movementType" value="received" />
             <div>
               <label htmlFor="field-productId" className="block text-sm font-medium text-ink">
                 {FIELD_LABELS.productId}
@@ -177,7 +189,7 @@ export function ReceivingForm({
                 defaultValue={values.productId}
                 aria-invalid={errors.productId ? true : undefined}
                 aria-describedby={errors.productId ? "field-productId-error" : undefined}
-                className="mt-1 block w-full min-h-[48px] rounded-xl border border-line bg-surface px-3 text-base text-ink"
+                className={fieldClass(Boolean(errors.productId))}
               >
                 <option value="">Select a product</option>
                 {products.map((product) => (
@@ -196,26 +208,17 @@ export function ReceivingForm({
             <FieldRow field="quantity" values={values} errors={errors} />
             <FieldRow field="receivedDate" values={values} errors={errors} />
             <FieldRow field="supplier" values={values} errors={errors} />
-            <FieldRow field="purchaseCost" values={values} errors={errors} />
+            {showPurchaseCost ? (
+              <FieldRow field="purchaseCost" values={values} errors={errors} />
+            ) : null}
             <FieldRow field="referenceNumber" values={values} errors={errors} />
 
-            <button
-              type="submit"
-              disabled={isPending}
-              className="min-h-[54px] w-full rounded-xl bg-brand px-4 text-base font-semibold text-white disabled:opacity-60"
-            >
+            <button type="submit" disabled={isPending} className={buttonClasses("primary", "w-full")}>
               {isPending ? "Recording…" : "Record movement"}
             </button>
           </form>
         </>
       )}
-
-      <Link
-        href={backHref}
-        className="inline-flex min-h-[44px] items-center text-sm font-medium text-brand"
-      >
-        Back
-      </Link>
     </div>
   );
 }

@@ -4,8 +4,9 @@ import { notFound } from "next/navigation";
 import { AccessRestricted } from "@/components/access-restricted";
 import { AppShell } from "@/components/app-shell";
 import { ProductForm } from "@/components/inventory/product-form";
+import { BackLink } from "@/components/ui/back-link";
 import { updateProduct } from "@/app/inventory/actions";
-import { can } from "@/lib/auth/roles";
+import { can, canViewFinancials } from "@/lib/auth/roles";
 import { requireAccount } from "@/lib/auth/session";
 import { getProduct } from "@/lib/inventory/queries";
 
@@ -58,6 +59,7 @@ export default async function EditProductPage({
 
   return (
     <AppShell title="Edit Product" subtitle="Product information.">
+      <BackLink href={`/inventory/${p.productId}`} label="Product details" className="mb-4" />
       <ProductForm
         title="Edit product"
         submitLabel="Save changes"
@@ -71,8 +73,8 @@ export default async function EditProductPage({
           lowStockLevel: p.lowStockLevel === null ? "" : String(p.lowStockLevel),
           supplier: p.supplier ?? "",
         }}
-        backHref={`/inventory/${p.productId}`}
         notice="Recorded quantity, stock levels and movements cannot be changed here — they are managed by POS and stock workflows."
+        showCost={canViewFinancials(account.role)}
       />
     </AppShell>
   );

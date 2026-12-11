@@ -56,7 +56,8 @@ export function AppNav() {
                 ].join(" ")}
               >
                 <Icon className="size-6" />
-                <span className="text-[10px] font-medium leading-none">{tab.label}</span>
+                {/* SW-UIX-31: 11 px label (approved). Weight, colour and the 79 px tab are unchanged. */}
+                <span className="text-[11px] font-medium leading-none">{tab.label}</span>
               </Link>
             </li>
           );

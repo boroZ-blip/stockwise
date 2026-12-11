@@ -8,6 +8,12 @@
  * quantity, and date. Damaged/missing/adjustment movement types remain
  * unavailable (their approval workflow is unresolved per M3 U-2/U-3) and
  * are labelled as such in the UI rather than offered half-built.
+ *
+ * D2-1 (Phase 2.1 remediation A): the purchase-cost value is Owner-only.
+ * Receiving stays operational for every receiving role, but a non-Owner
+ * submission must not carry a cost at all — the movement stores NULL and the
+ * product's recorded cost is untouched. The permission here is a presentation
+ * mirror only; the RPC rejects a non-Owner cost with 42501 regardless.
  */
 
 export type ReceivingFormValues = {
@@ -23,9 +29,12 @@ export type ReceivingRpcInput = {
   productId: number;
   quantity: number;
   supplier: string;
-  purchaseCost: number;
+  /** Owner-only (D2-1). `null` for every non-Owner submission. */
+  purchaseCost: number | null;
   referenceNumber: string;
-  receivedDate: string | null;
+  /** Required (DEF-03): the form never sends null, so the database never
+   * substitutes today's date for a date the user did not choose. */
+  receivedDate: string;
 };
 
 export type ReceivingFormErrors = Partial<Record<keyof ReceivingFormValues, string>>;
@@ -50,8 +59,19 @@ const MAX_TEXT = 120;
 const MAX_MONEY = 99999999.99;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Mirror of the RPC validation: trim, emptiness, lengths, money, date. */
-export function validateReceivingForm(values: ReceivingFormValues): {
+/**
+ * Mirror of the RPC validation: trim, emptiness, lengths, money, date.
+ *
+ * `canWritePurchaseCost` must come from the signed-in account's role on the
+ * server, never from the request: an Owner is required to supply a cost
+ * (FR-041), while a non-Owner submission that carries one is invalid — the
+ * field is not rendered for those roles, so a value means the request was
+ * manipulated or stale.
+ */
+export function validateReceivingForm(
+  values: ReceivingFormValues,
+  options: { canWritePurchaseCost: boolean },
+): {
   errors: ReceivingFormErrors;
   input: ReceivingRpcInput | null;
 } {
@@ -81,15 +101,25 @@ export function validateReceivingForm(values: ReceivingFormValues): {
 
   let purchaseCost: number | null = null;
   const costRaw = values.purchaseCost.trim();
-  if (costRaw === "") {
-    errors.purchaseCost = "Purchase cost is required.";
-  } else if (!/^\d+(\.\d{1,2})?$/.test(costRaw)) {
-    errors.purchaseCost = "Purchase cost must be a number with up to 2 decimals.";
-  } else {
-    purchaseCost = Number(costRaw);
-    if (purchaseCost < 0 || purchaseCost > MAX_MONEY) {
-      errors.purchaseCost = "Purchase cost is out of range.";
+  if (options.canWritePurchaseCost) {
+    if (costRaw === "") {
+      errors.purchaseCost = "Purchase cost is required.";
+    } else if (!/^-?\d+(\.\d{1,2})?$/.test(costRaw)) {
+      errors.purchaseCost = "Purchase cost must be a number with up to 2 decimals.";
+    } else {
+      // DEF-02: the sign is accepted by the pattern so a negative value reaches
+      // the range check and gets the range message.
+      const parsed = Number(costRaw);
+      if (!Number.isFinite(parsed) || parsed < 0 || parsed > MAX_MONEY) {
+        errors.purchaseCost = "Purchase cost is out of range.";
+      } else {
+        purchaseCost = parsed;
+      }
     }
+  } else if (costRaw !== "") {
+    // D2-1: a non-Owner request carrying a cost is not a form mistake, it is a
+    // restricted capability. Nothing is submitted to the RPC in this state.
+    errors.purchaseCost = "Purchase cost is restricted to the Owner.";
   }
 
   const referenceNumber = values.referenceNumber.trim();
@@ -100,24 +130,25 @@ export function validateReceivingForm(values: ReceivingFormValues): {
 
   let receivedDate: string | null = null;
   const dateRaw = values.receivedDate.trim();
-  if (dateRaw !== "") {
-    if (!DATE_PATTERN.test(dateRaw)) {
+  if (dateRaw === "") {
+    // DEF-03: an empty date used to be sent as null and stored as today.
+    errors.receivedDate = "Received date is required.";
+  } else if (!DATE_PATTERN.test(dateRaw)) {
+    errors.receivedDate = "Received date must be a valid date.";
+  } else {
+    // A regex match alone is not a real calendar date (e.g. month 13).
+    const parsed = new Date(`${dateRaw}T00:00:00Z`);
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== dateRaw) {
       errors.receivedDate = "Received date must be a valid date.";
     } else {
-      // A regex match alone is not a real calendar date (e.g. month 13).
-      const parsed = new Date(`${dateRaw}T00:00:00Z`);
-      if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== dateRaw) {
-        errors.receivedDate = "Received date must be a valid date.";
-      } else {
-        receivedDate = dateRaw;
-      }
+      receivedDate = dateRaw;
     }
   }
 
   if (
     Object.keys(errors).length > 0 ||
     quantity === null ||
-    purchaseCost === null ||
+    receivedDate === null ||
     errors.productId !== undefined
   ) {
     return { errors, input: null };

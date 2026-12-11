@@ -50,6 +50,37 @@ export async function listProducts(): Promise<ProductListResult> {
   return { status: "ok", products };
 }
 
+/**
+ * Recorded product costs, for the Owner-only financial path (D2-1).
+ *
+ * `list_products()` returns `cost` only to an Owner; every other caller —
+ * including the Manager — receives `null`, so this cannot become a side door.
+ * Returns `null` when the RPC fails so the caller can say "unavailable" rather
+ * than silently implying that no cost is recorded.
+ */
+export async function listProductCosts(): Promise<Map<string, number> | null> {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase.rpc("list_products");
+
+  if (error || !Array.isArray(data)) return null;
+
+  const costs = new Map<string, number>();
+  for (const row of data) {
+    if (typeof row !== "object" || row === null) return null;
+    const record = row as Record<string, unknown>;
+    const id = record.product_id;
+    if (typeof id !== "number" && typeof id !== "string") return null;
+    const raw = record.cost;
+    if (typeof raw === "number" && Number.isFinite(raw)) {
+      costs.set(String(id), raw);
+    } else if (typeof raw === "string" && raw.trim() !== "" && Number.isFinite(Number(raw))) {
+      costs.set(String(id), Number(raw));
+    }
+  }
+  return costs;
+}
+
 /** One product by id via `get_product()`. `P0002` maps to not-found. */
 export async function getProduct(productId: string): Promise<ProductDetailResult> {
   const supabase = await createClient();

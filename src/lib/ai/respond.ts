@@ -18,6 +18,7 @@ import {
   type AiIntent,
 } from "@/lib/ai/intent";
 import { UNUSUAL_MOVEMENT_TYPES, type AiFacts, type ProductFact } from "@/lib/ai/facts";
+import { buildSaleProposal, parseSaleRequest, type SaleProposal } from "@/lib/ai/proposal";
 
 export type AiRow = { label: string; value: string; tone?: "warning" };
 
@@ -31,6 +32,11 @@ export type AiAnswer = {
   restricted: boolean;
   /** Intent used, for tests and diagnostics. */
   intent: AiIntent;
+  /**
+   * Phase 4: a transient, reviewable sale proposal. Rendered as a proposal
+   * card, never as a receipt, and never written to a business table.
+   */
+  proposal?: SaleProposal | null;
 };
 
 const ADVISORY = "AI assistance — review before acting.";
@@ -95,6 +101,66 @@ export function buildAnswer(args: {
   }
 
   switch (intent) {
+    case "sale_proposal": {
+      if (!facts.products.available) return unavailableAnswer(intent, "inventory");
+
+      const requested = parseSaleRequest(question);
+      if (requested.length === 0) {
+        return {
+          title: "Preparing a sale proposal",
+          body: "Tell me the products and quantities and I'll prepare a proposal for you to review. I only prepare it — nothing is recorded until you confirm the sale in POS.",
+          rows: [
+            { label: "Example", value: "Prepare a sale of 2 Widget A and 1 Widget B" },
+            { label: "Then", value: "Review the proposal → Proceed to POS → Confirm sale" },
+            { label: "I never", value: "record a sale, take payment, or change stock" },
+          ],
+          footnote: ADVISORY,
+          restricted: false,
+          intent,
+        };
+      }
+
+      // Product identity, stock and price come from the already-authorized
+      // product facts; the proposal module only resolves, validates and adds.
+      const proposal = buildSaleProposal(
+        question,
+        products.map((product) => ({
+          productId: product.productId,
+          productName: product.name,
+          brandName: product.brand,
+          variant: product.variant,
+          sellingPrice: product.sellingPrice,
+          sellableQuantity: product.quantity,
+        })),
+      );
+      const itemCount = plural(proposal.lines.length, "item");
+
+      if (proposal.valid) {
+        return {
+          title: `Proposed sale — ${itemCount}`,
+          body: `Here is a proposed sale totalling ${formatPeso(proposal.total)}, prepared from the recorded products and prices. Nothing has been recorded: review the items, change quantities if needed, then use Proceed to POS to continue. Stock and prices are checked again there when you confirm.`,
+          rows: [],
+          footnote: "Proposal only — no sale, payment, receipt, or stock movement has been created.",
+          restricted: false,
+          intent,
+          proposal,
+        };
+      }
+
+      return {
+        title: "Proposed sale — needs attention",
+        body:
+          proposal.lines.length > 0
+            ? `I prepared a proposal with ${itemCount}, but some of it can't be sold as asked. Fix the items below, or adjust your request, and I'll prepare it again. Nothing has been recorded.`
+            : "I couldn't turn that into a sale from the recorded products. Check the item names and quantities below and try again. Nothing has been recorded.",
+        rows: [],
+        footnote: "Proposal only — no sale, payment, receipt, or stock movement has been created.",
+        restricted: false,
+        intent,
+        proposal,
+      };
+    }
+
     case "action_request":
       return {
         title: "I can't change records",
@@ -193,7 +259,7 @@ export function buildAnswer(args: {
           "These products are at or below their low-stock level. The recorded stock position is shown with each suggestion so it can be reviewed before any order is placed.",
         rows: lowStock.slice(0, 8).map((p) => ({
           label: productLabel(p),
-          value: `${formatQuantity(p.quantity)} in stock · level ${formatQuantity(p.lowStockLevel)}`,
+          value: `${formatQuantity(p.quantity)} sellable · level ${formatQuantity(p.lowStockLevel)}`,
           tone: "warning" as const,
         })),
         footnote: "Suggestion only — place orders outside Stockwise. Stockwise does not record purchases.",
@@ -309,6 +375,59 @@ export function buildAnswer(args: {
       };
     }
 
+    case "financial_analysis": {
+      // Owner-only (D2-1). A non-Owner never reaches this branch: the intent is
+      // refused in `isIntentAllowed` before any fact is collected, and the
+      // database returns cost = null to every other role regardless.
+      if (!facts.products.available) return unavailableAnswer(intent, "inventory");
+
+      const priced = products.filter((p) => p.cost !== null);
+      if (priced.length === 0) {
+        return {
+          title: "Cost and margin — none recorded",
+          body: "No product has a recorded cost yet, so there is no margin to report. Record a cost on a product and I can show cost, selling price and margin per unit.",
+          rows: [],
+          footnote: "Owner-only financial information.",
+          restricted: false,
+          intent,
+        };
+      }
+
+      const matches = matchProducts(question, products);
+      const scope = matches.length > 0 && matches.length < products.length ? matches : products;
+      const single = matches.length === 1 ? matches[0] : null;
+
+      const marginFor = (p: ProductFact): number | null =>
+        p.cost !== null && p.sellingPrice !== null ? p.sellingPrice - p.cost : null;
+
+      const body =
+        single && single.cost !== null && single.sellingPrice !== null
+          ? `${productLabel(single)} costs ${formatPeso(single.cost)} and sells for ${formatPeso(single.sellingPrice)}, a margin of ${formatPeso(marginFor(single))} per unit.`
+          : `${plural(priced.length, "product")} of ${plural(products.length, "product")} has a recorded cost. Margin per unit is the selling price minus the recorded cost; it is not a business-wide profit figure.`;
+
+      return {
+        title: single ? "Cost and margin" : `Cost and margin — ${plural(priced.length, "product")}`,
+        body,
+        rows: scope.slice(0, 8).map((p) => {
+          const margin = marginFor(p);
+          const value =
+            p.cost === null
+              ? `${p.sellingPrice === null ? "no cost or price recorded" : `no cost recorded · sells ${formatPeso(p.sellingPrice)}`}`
+              : p.sellingPrice === null
+                ? `cost ${formatPeso(p.cost)} · no selling price`
+                : `cost ${formatPeso(p.cost)} · sells ${formatPeso(p.sellingPrice)} · margin ${formatPeso(margin)}${
+                    p.sellingPrice > 0 && margin !== null
+                      ? ` (${((margin / p.sellingPrice) * 100).toFixed(1)}%)`
+                      : ""
+                  }`;
+          return { label: productLabel(p), value };
+        }),
+        footnote: "Owner-only financial information · based on recorded cost and selling price",
+        restricted: false,
+        intent,
+      };
+    }
+
     case "product_lookup": {
       if (!facts.products.available) return unavailableAnswer(intent, "inventory");
       const matches = matchProducts(question, products);
@@ -326,14 +445,14 @@ export function buildAnswer(args: {
         title: matches.length === 1 ? "Product" : `Products — ${matches.length} matches`,
         body:
           matches.length === 1
-            ? `${productLabel(matches[0])} has ${formatQuantity(matches[0].quantity)} recorded in stock.`
+            ? `${productLabel(matches[0])} has ${formatQuantity(matches[0].quantity)} sellable in stock.`
             : "These recorded products match your question.",
         rows: matches.slice(0, 6).map((p) => ({
           label: productLabel(p),
           value:
             p.sellingPrice === null
-              ? `${formatQuantity(p.quantity)} in stock`
-              : `${formatQuantity(p.quantity)} in stock · ${formatPeso(p.sellingPrice)}`,
+              ? `${formatQuantity(p.quantity)} sellable`
+              : `${formatQuantity(p.quantity)} sellable · ${formatPeso(p.sellingPrice)}`,
           tone: p.isLowStock ? ("warning" as const) : undefined,
         })),
         footnote: "Based on current recorded inventory.",
