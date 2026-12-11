@@ -63,10 +63,28 @@ describe("product form validation", () => {
     expect(errors.sellingPrice).toBeTruthy();
   });
 
-  it("rejects negative money and negative levels", () => {
-    const { errors } = validateProductForm({ ...VALID, cost: "-1", lowStockLevel: "-3" });
-    expect(errors.cost).toBeTruthy();
-    expect(errors.lowStockLevel).toBeTruthy();
+  it("reports a negative price as out of range, not as a decimals error (DEF-02)", () => {
+    const { errors, input } = validateProductForm({ ...VALID, sellingPrice: "-5" });
+    expect(input).toBeNull();
+    expect(errors.sellingPrice).toBe("Selling price is out of range.");
+  });
+
+  it("reports a negative cost as out of range (DEF-02)", () => {
+    const { errors } = validateProductForm({ ...VALID, cost: "-1" });
+    expect(errors.cost).toBe("Cost is out of range.");
+  });
+
+  it("keeps the decimals message for a malformed price (DEF-02)", () => {
+    expect(validateProductForm({ ...VALID, sellingPrice: "10.123" }).errors.sellingPrice).toBe(
+      "Selling price must be a number with up to 2 decimals.",
+    );
+    expect(validateProductForm({ ...VALID, sellingPrice: "abc" }).errors.sellingPrice).toBe(
+      "Selling price must be a number with up to 2 decimals.",
+    );
+  });
+
+  it("rejects a negative low-stock level", () => {
+    expect(validateProductForm({ ...VALID, lowStockLevel: "-3" }).errors.lowStockLevel).toBeTruthy();
   });
 
   it("rejects text over 120 characters", () => {
@@ -135,6 +153,7 @@ describe("RPC payload parsing (M2.2 §2.5)", () => {
     variant: "Black",
     selling_price: 1250.5,
     recorded_quantity: 12,
+    quarantined_quantity: 0,
     low_stock_level: 5,
     is_low_stock: false,
     cost: 800,

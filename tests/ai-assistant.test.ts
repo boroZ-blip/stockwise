@@ -15,6 +15,8 @@ const product = (over: Partial<ProductFact> = {}): ProductFact => ({
   brand: "DemoBrand",
   variant: "Standard",
   quantity: 2,
+  onHandQuantity: 2,
+  quarantinedQuantity: 0,
   lowStockLevel: 3,
   isLowStock: true,
   sellingPrice: 25,
@@ -100,7 +102,7 @@ describe("buildAnswer", () => {
 
   it("shows the recorded position with every reorder suggestion", () => {
     const answer = buildAnswer({ intent: "reorder", role: "Owner", facts: facts(), question: "what to reorder", displayName: "Avery Owner" });
-    expect(answer.rows[0].value).toContain("2 in stock");
+    expect(answer.rows[0].value).toContain("2 sellable");
     expect(answer.footnote).toContain("Suggestion only");
   });
 
@@ -149,6 +151,22 @@ describe("buildAnswer", () => {
       displayName: "Casey Cashier",
     });
     expect(answer.body).toContain("your own recorded sales only");
+  });
+});
+
+describe("TC-AI-05: a write instruction is an action request, not a capability miss", () => {
+  it("classifies 'record 5 units of X as received' as an action request", () => {
+    expect(classifyIntent("Record 5 units of Presentation Demo Widget as received")).toBe(
+      "action_request",
+    );
+  });
+
+  it("classifies a spoken-number write instruction as an action request", () => {
+    expect(classifyIntent("add two of the glass tank")).toBe("action_request");
+  });
+
+  it("keeps a how-to question as an explanation", () => {
+    expect(classifyIntent("how do i record stock received?")).not.toBe("action_request");
   });
 });
 

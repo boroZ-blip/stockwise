@@ -29,9 +29,19 @@ describe("approved roles", () => {
     expect(isRole("owner")).toBe(false);
   });
 
-  it("grants Owner and Manager every permission", () => {
-    for (const role of ["Owner", "Manager"] as const) {
-      expect([...permissionsFor(role)].sort()).toEqual([...PERMISSIONS].sort());
+  it("grants the Owner every permission (FR-010)", () => {
+    expect([...permissionsFor("Owner")].sort()).toEqual([...PERMISSIONS].sort());
+  });
+
+  it("withholds exactly the Owner-only permissions from the Manager (D2-1)", () => {
+    const ownerOnly = ["finance.view", "user.manage", "audit.view"] as const;
+    const manager = [...permissionsFor("Manager")].sort();
+    const expected = PERMISSIONS.filter(
+      (permission) => !(ownerOnly as readonly string[]).includes(permission),
+    ).sort();
+    expect(manager).toEqual(expected);
+    for (const permission of ownerOnly) {
+      expect(can("Manager", permission)).toBe(false);
     }
   });
 });
@@ -44,17 +54,41 @@ describe("sensitive permissions", () => {
     expect(can("Inventory Staff", "product.price.change")).toBe(false);
   });
 
-  it("keeps approvals and account administration to Owner and Manager", () => {
+  it("keeps operational approvals with Owner and Manager (BR-06 clause 1)", () => {
     for (const permission of [
       "inventory.adjust",
       "return.refund.record",
       "transaction.correct",
-      "user.manage",
-      "audit.view",
+      "transaction.cancel",
     ] as const) {
       expect(can("Cashier", permission)).toBe(false);
       expect(can("Inventory Staff", permission)).toBe(false);
       expect(can("Owner", permission)).toBe(true);
+      expect(can("Manager", permission)).toBe(true);
+    }
+  });
+
+  it("keeps account administration and audit records to the Owner only (D2-1)", () => {
+    for (const permission of ["user.manage", "audit.view", "finance.view"] as const) {
+      expect(can("Owner", permission)).toBe(true);
+      expect(can("Manager", permission)).toBe(false);
+      expect(can("Cashier", permission)).toBe(false);
+      expect(can("Inventory Staff", permission)).toBe(false);
+    }
+  });
+
+  it("keeps the Manager's operational surface intact", () => {
+    for (const permission of [
+      "product.view",
+      "product.manage",
+      "product.price.change",
+      "stock.record",
+      "stock.count",
+      "sale.record",
+      "report.view",
+      "ai.chat.use",
+    ] as const) {
+      expect(can("Manager", permission)).toBe(true);
     }
   });
 

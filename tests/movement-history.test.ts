@@ -13,9 +13,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   rows: [] as unknown[],
-  orders: [] as Array<[string, { ascending: boolean }]>,
-  eqs: [] as Array<[string, unknown]>,
-  selects: [] as string[],
+  rpcError: null as { code?: string } | null,
   rpcCalls: [] as Array<{ fn: string; args: unknown }>,
 }));
 
@@ -23,17 +21,20 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: () => {
       const chain: Record<string, unknown> = {
-        select: (cols: string) => { mocks.selects.push(cols); return chain; },
-        eq: (col: string, val: unknown) => { mocks.eqs.push([col, val]); return chain; },
-        order: (col: string, opts: { ascending: boolean }) => { mocks.orders.push([col, opts]); return chain; },
+        select: () => chain,
+        eq: () => chain,
+        order: () => chain,
         limit: () => chain,
         in: () => Promise.resolve({ data: [] }),
-        then: (resolve: (v: unknown) => void) => resolve({ data: mocks.rows, error: null }),
+        then: (resolve: (v: unknown) => void) => resolve({ data: [], error: null }),
       };
       return chain;
     },
     rpc: (fn: string, args: unknown) => {
       mocks.rpcCalls.push({ fn, args });
+      if (fn === "list_stock_movements") {
+        return Promise.resolve({ data: mocks.rows, error: mocks.rpcError ?? null });
+      }
       return Promise.resolve({
         data: { product_name: "Vape Device X", variant: "Black" },
         error: null,
@@ -107,6 +108,7 @@ describe("movement history surface", () => {
   it("shows an honest empty state", () => {
     const html = markup(createElement(MovementHistory, { movements: [] }));
     expect(html).toContain("No movements recorded");
+    // An empty history offers nothing to filter or load.
     expect(html).not.toContain("<button");
   });
 
@@ -138,55 +140,76 @@ describe("movement history surface", () => {
       },
     ];
     const html = markup(createElement(MovementHistory, { movements }));
-    expect(html).toContain("received");
-    expect(html).toContain("adjustment");
+    // Wave 2 (SW-UIX-12) shows the readable type label, not the raw enum value.
+    expect(html).toContain(">Received<");
+    expect(html).toContain(">Adjustment<");
     expect(html).toContain("Vape Device X");
     expect(html).toContain("Black");
     expect(html).toContain("Recorded by");
     expect(html).toContain("count discrepancy");
+    // Readable dates replace the raw ISO timestamp on screen (the machine-readable
+    // value stays in the <time dateTime> attribute).
+    expect(html).toContain("6 Dec 2026");
+    expect(html).not.toContain(">2026-12-06");
     expect(html).not.toContain("Supplier");
     expect(html).not.toContain("purchase_cost");
     expect(html).not.toContain("reference_number");
-    expect(html).not.toContain("<button");
+    // Re-targeted: the type filter and "Load more" are view controls, so the rule
+    // is "no writable form" rather than "no button element".
+    expect(html).toContain('type="button"');
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain('type="submit"');
   });
 });
 
-describe("movement query ordering and scoping", () => {
-  it("global history sorts by datetime then movement_id, both descending", async () => {
+describe("movement query ordering and scoping (Phase 1 RPC path)", () => {
+  it("global history calls the list_stock_movements RPC with the caller limit", async () => {
     mocks.rows = [{ ...ROW }];
-    mocks.orders = [];
-    const result = await listMovements();
+    mocks.rpcCalls = [];
+    mocks.rpcError = null;
+    const result = await listMovements(100);
     expect(result.status).toBe("ok");
-    expect(mocks.orders[0]).toEqual(["movement_datetime", { ascending: false }]);
-    expect(mocks.orders[1]).toEqual(["movement_id", { ascending: false }]);
+    expect(mocks.rpcCalls[0]).toEqual({
+      fn: "list_stock_movements",
+      args: { p_limit: 100, p_product_id: null },
+    });
   });
 
-  it("product history scopes by product_id with the same sort", async () => {
+  it("product history scopes by product_id through the same RPC", async () => {
     mocks.rows = [{ ...ROW }];
-    mocks.orders = [];
-    mocks.eqs = [];
+    mocks.rpcCalls = [];
+    mocks.rpcError = null;
     const result = await listProductMovements("7");
     expect(result.status).toBe("ok");
-    expect(mocks.eqs[0]).toEqual(["product_id", "7"]);
-    expect(mocks.orders[0]).toEqual(["movement_datetime", { ascending: false }]);
-    expect(mocks.orders[1]).toEqual(["movement_id", { ascending: false }]);
+    expect(mocks.rpcCalls[0]).toEqual({
+      fn: "list_stock_movements",
+      args: { p_limit: 100, p_product_id: 7 },
+    });
   });
 
   it("returns an error status on a malformed row instead of a partial list", async () => {
     mocks.rows = [{ ...ROW }, { ...ROW, movement_id: 99, quantity: "lots" }];
-    mocks.orders = [];
+    mocks.rpcError = null;
     const result = await listMovements();
     expect(result.status).toBe("error");
   });
 
-  it("does not embed the product table (revoked by M2 Phase C) and resolves names via get_product RPC", async () => {
+  it("degrades to error status when the RPC denies the caller (42501 Cashier path)", async () => {
+    mocks.rows = [];
+    mocks.rpcError = { code: "42501" };
+    const result = await listMovements();
+    expect(result.status).toBe("error");
+    mocks.rpcError = null;
+  });
+
+  it("resolves product names via get_product RPC", async () => {
     mocks.rows = [{ ...ROW }];
-    mocks.selects = [];
     mocks.rpcCalls = [];
+    mocks.rpcError = null;
     const result = await listMovements();
     expect(result.status).toBe("ok");
-    expect(mocks.selects.every((s) => !s.includes("product("))).toBe(true);
     expect(mocks.rpcCalls).toEqual([
+      { fn: "list_stock_movements", args: { p_limit: 100, p_product_id: null } },
       { fn: "get_product", args: { p_product_id: 7 } },
     ]);
     if (result.status === "ok") {

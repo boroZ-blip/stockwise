@@ -38,6 +38,8 @@ const SUMMARY: ProductSummary = {
   variant: "Black",
   sellingPrice: 1250,
   recordedQuantity: 12,
+  quarantinedQuantity: 0,
+  sellableQuantity: 12,
   lowStockLevel: 5,
   isLowStock: false,
   updatedAt: "",
@@ -114,6 +116,30 @@ describe("product-name search", () => {
     expect(matchesProductName("Vape Device X", "pod")).toBe(false);
   });
 
+  it("matches the brand and the variant too (DEF-01)", () => {
+    const products: ProductSummary[] = [
+      SUMMARY,
+      {
+        ...SUMMARY,
+        productId: "2",
+        productName: "Replacement Pod",
+        brandName: "Nova",
+        variant: "1.2 ohm",
+      },
+    ];
+
+    expect(filterProductsByName(products, "nova").map((p) => p.productId)).toEqual(["2"]);
+    expect(filterProductsByName(products, "OHM").map((p) => p.productId)).toEqual(["2"]);
+    expect(filterProductsByName(products, "brand a").map((p) => p.productId)).toEqual(["1"]);
+  });
+
+  it("does not match across a field boundary (DEF-01)", () => {
+    const products: ProductSummary[] = [
+      { ...SUMMARY, productName: "Alpha", brandName: "Beta", variant: "Gamma" },
+    ];
+    expect(filterProductsByName(products, "alpha beta")).toEqual([]);
+  });
+
   it("filters the fetched set without reordering it", () => {
     const products: ProductSummary[] = [
       SUMMARY,
@@ -148,17 +174,18 @@ describe("display formatting", () => {
 });
 
 describe("rendered inventory surfaces", () => {
-  it("renders the stock pill with a text label, not colour alone", () => {
-    const low = markup(
-      createElement(ProductStatus, { isLowStock: true }),
-    );
-    expect(low).toContain("Low Stock");
+  it("renders the three stock pills with a text label, not colour alone", () => {
+    const low = markup(createElement(ProductStatus, { state: "low" }));
+    expect(low).toContain("Low stock");
 
-    const healthy = markup(
-      createElement(ProductStatus, { isLowStock: false }),
-    );
-    expect(healthy).toContain("In Stock");
-    expect(healthy).not.toContain("Low Stock");
+    const healthy = markup(createElement(ProductStatus, { state: "in" }));
+    expect(healthy).toContain("In stock");
+    expect(healthy).not.toContain("Low stock");
+
+    // Wave 5B: zero is its own state, never the amber threshold label.
+    const out = markup(createElement(ProductStatus, { state: "out" }));
+    expect(out).toContain("Out of stock");
+    expect(out).not.toContain("Low stock");
   });
 
   it("lists real product values and links to the detail route", () => {
@@ -167,31 +194,51 @@ describe("rendered inventory surfaces", () => {
     expect(html).toContain("Vape Device X");
     expect(html).toContain("Brand A • Black");
     expect(html).toContain("₱1,250");
-    expect(html).toContain("12 in stock");
+    expect(html).toContain("12 sellable");
     expect(html).toContain("Search products");
     expect(html).toContain('href="/inventory/1"');
     expect(html).not.toContain("Cost");
     expect(html).not.toContain("Supplier A");
   });
 
-  it("shows management fields only when permitted, and never a write control", () => {
+  it("shows the Owner cost and margin, the Manager only operational fields, and never a write control", () => {
+    const product = { ...SUMMARY, cost: 800, supplier: "Supplier A" };
+
+    // Owner (D2-1): operational fields plus cost and the derived margin.
+    const owner = markup(
+      createElement(ProductDetailCards, {
+        product,
+        showManagementFields: true,
+        showFinancialFields: true,
+      }),
+    );
+    expect(owner).toContain("Selling Price");
+    expect(owner).toContain("Cost");
+    expect(owner).toContain("Margin per Unit");
+    expect(owner).toContain("Low-Stock Threshold");
+    expect(owner).toContain("Supplier A");
+    expect(owner).not.toContain("<button");
+    expect(owner).not.toContain("Edit Product");
+
+    // Manager (D2-1): keeps supplier and threshold, never cost or margin.
     const manager = markup(
       createElement(ProductDetailCards, {
-        product: { ...SUMMARY, cost: 800, supplier: "Supplier A" },
-        showSensitiveFields: true,
+        product,
+        showManagementFields: true,
+        showFinancialFields: false,
       }),
     );
     expect(manager).toContain("Selling Price");
-    expect(manager).toContain("Cost");
     expect(manager).toContain("Low-Stock Threshold");
     expect(manager).toContain("Supplier A");
-    expect(manager).not.toContain("<button");
-    expect(manager).not.toContain("Edit Product");
+    expect(manager).not.toContain("Cost");
+    expect(manager).not.toContain("Margin per Unit");
 
     const cashier = markup(
       createElement(ProductDetailCards, {
-        product: { ...SUMMARY, cost: 800, supplier: "Supplier A" },
-        showSensitiveFields: false,
+        product,
+        showManagementFields: false,
+        showFinancialFields: false,
       }),
     );
     expect(cashier).toContain("Selling Price");

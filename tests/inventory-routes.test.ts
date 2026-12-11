@@ -43,6 +43,8 @@ const PRODUCT = {
   variant: "Black",
   sellingPrice: 1250,
   recordedQuantity: 12,
+  quarantinedQuantity: 0,
+  sellableQuantity: 12,
   lowStockLevel: 5,
   isLowStock: false,
   updatedAt: "",
@@ -90,7 +92,7 @@ describe("inventory list route", () => {
 
     expect(html).toContain("Inventory unavailable");
     expect(html).toContain("no stock figures are shown");
-    expect(html).not.toContain(" in stock");
+    expect(html).not.toContain(" sellable");
   });
 
   it("renders real product values with links to the detail route", async () => {
@@ -100,10 +102,16 @@ describe("inventory list route", () => {
 
     expect(html).toContain("Vape Device X");
     expect(html).toContain("₱1,250");
-    expect(html).toContain("12 in stock");
+    expect(html).toContain("12 sellable");
     expect(html).toContain('href="/inventory/7"');
-    // No add, edit or delete control exists in this milestone.
-    expect(html).not.toContain("<button");
+    // No add, edit or delete control exists on this screen. Re-targeted for Wave 2
+    // (SW-UIX-15): the stock-filter chips are view controls with type="button",
+    // so the rule is now "no form and no submit", which still covers writes.
+    expect(html).toContain('type="button"');
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain('type="submit"');
+    expect(html).not.toContain("/edit");
+    expect(html).not.toContain("Delete");
   });
 });
 
@@ -129,7 +137,7 @@ describe("product detail route", () => {
 
     expect(html).toContain("Product unavailable");
     expect(html).toContain("no details are shown");
-    expect(html).not.toContain("Current Stock");
+    expect(html).not.toContain("Sellable Stock");
   });
 
   it("shows the recorded product and a route back to Inventory", async () => {
@@ -141,7 +149,11 @@ describe("product detail route", () => {
     expect(html).toContain("Brand A • Black");
     expect(html).toContain("12");
     expect(html).toContain("Selling Price");
-    expect(html).toContain("Current Stock");
+    expect(html).toContain("Sellable Stock");
+    // Wave 5B: the stock figures are metric rows, and the movement list has its
+    // own heading instead of running on from the product fields.
+    expect(html).toContain("On-hand (physical)");
+    expect(html).toContain("Movement history");
     expect(html).toContain('href="/inventory"');
     expect(html).not.toContain("<button");
     expect(html).toContain("Edit Product");
@@ -160,13 +172,31 @@ describe("product detail route", () => {
     expect(html).not.toContain("Supplier A");
   });
 
-  it("shows cost, threshold and supplier to a product manager", async () => {
-    mocks.requireAccount.mockResolvedValue(account("Manager"));
+  it("shows cost and margin to the Owner", async () => {
+    mocks.requireAccount.mockResolvedValue(account("Owner"));
     mocks.getProduct.mockResolvedValue({ status: "ok", product: PRODUCT });
 
     const html = await renderDetail("7");
 
     expect(html).toContain("Cost");
+    expect(html).toContain("Margin per Unit");
+    expect(html).toContain("Low-Stock Threshold");
+    expect(html).toContain("Supplier A");
+  });
+
+  it("hides cost and margin from the Manager but keeps operational fields (D2-1)", async () => {
+    mocks.requireAccount.mockResolvedValue(account("Manager"));
+    // The database already withholds cost from a Manager; the row must not be
+    // drawn from a null projection either.
+    mocks.getProduct.mockResolvedValue({
+      status: "ok",
+      product: { ...PRODUCT, cost: null },
+    });
+
+    const html = await renderDetail("7");
+
+    expect(html).not.toContain("Cost");
+    expect(html).not.toContain("Margin per Unit");
     expect(html).toContain("Low-Stock Threshold");
     expect(html).toContain("Supplier A");
   });
@@ -186,8 +216,8 @@ describe("movement history route", () => {
     reason: null,
   };
 
-  it("renders for all four roles (active accounts)", async () => {
-    for (const role of ["Owner", "Manager", "Cashier", "Inventory Staff"] as const) {
+  it("renders history for Owner, Manager and Inventory Staff (Phase 1 M-3)", async () => {
+    for (const role of ["Owner", "Manager", "Inventory Staff"] as const) {
       mocks.requireAccount.mockResolvedValue(account(role));
       mocks.listMovements.mockResolvedValue({ status: "ok", movements: [MOVEMENT] });
       const html = renderToStaticMarkup(await MovementsPage());
@@ -195,7 +225,36 @@ describe("movement history route", () => {
       expect(html).toContain("Vape Device X");
       expect(html).not.toContain("No movements recorded");
     }
-    expect(mocks.listMovements).toHaveBeenCalledTimes(4);
+    expect(mocks.listMovements).toHaveBeenCalledTimes(3);
+  });
+
+  it("shows the in-app restriction to a Cashier and never queries movement history", async () => {
+    mocks.requireAccount.mockResolvedValue(account("Cashier"));
+    const html = renderToStaticMarkup(await MovementsPage());
+    expect(html).toContain("No access to Stock movement history");
+    expect(html).not.toContain("Vape Device X");
+    expect(mocks.listMovements).not.toHaveBeenCalled();
+  });
+
+  it("shows the whole window when only one date is supplied (Wave 6D)", async () => {
+    mocks.requireAccount.mockResolvedValue(account("Owner"));
+    mocks.listMovements.mockResolvedValue({
+      status: "ok",
+      movements: [
+        MOVEMENT,
+        { ...MOVEMENT, movementId: "2", movementDatetime: "2026-12-01T08:00:00Z" },
+      ],
+    });
+
+    const html = renderToStaticMarkup(
+      await MovementsPage({ searchParams: Promise.resolve({ from: "2026-12-07" }) }),
+    );
+
+    // The alert promises the full window, so no movement may be filtered out by
+    // the single supplied bound.
+    expect(html).toContain("Enter both dates to filter");
+    expect(html).toContain("6 Dec 2026");
+    expect(html).toContain("1 Dec 2026");
   });
 
   it("shows an empty state when there are no movements", async () => {
@@ -219,6 +278,10 @@ describe("movement history route", () => {
     const html = renderToStaticMarkup(await MovementsPage());
     expect(html).not.toContain("purchase");
     expect(html).not.toContain("reference_number");
-    expect(html).not.toContain("<button");
+    // Re-targeted for Wave 2 (SW-UIX-12): the type filter and "Load more" are
+    // view controls with type="button"; the page still renders no writable form.
+    expect(html).toContain('type="button"');
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain('type="submit"');
   });
 });

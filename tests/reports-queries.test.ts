@@ -1,20 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  rankByQuantity,
-  startOfTodayUtc,
-  summarizeSales,
-  type SaleLineRow,
-  type SaleRow,
-} from "@/lib/reports/queries";
+import { rankByQuantity, summarizeSales, type SaleLineRow, type SaleRow } from "@/lib/reports/queries";
 
-describe("startOfTodayUtc", () => {
-  it("returns UTC midnight of the given instant", () => {
-    expect(startOfTodayUtc(new Date("2026-12-06T19:30:00Z"))).toBe(
-      "2026-12-06T00:00:00.000Z",
-    );
-  });
-});
+// Wave 5A moved the "today" window from UTC midnight to the Philippine business
+// day. The boundary itself is tested in `tests/wave5a-dashboard.test.ts`; this
+// file keeps the pure aggregators.
 
 describe("summarizeSales", () => {
   it("counts and totals sales", () => {
