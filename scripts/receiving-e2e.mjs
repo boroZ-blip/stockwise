@@ -16,6 +16,7 @@ loadEnvFile(".env.local");
 
 const URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const PASSWORD = process.env.SEED_TEST_USER_PASSWORD;
 
 async function signIn(email) {
@@ -82,7 +83,13 @@ const afterQty = Number(after.find((p) => Number(p.product_id) === PRODUCT_ID).r
 check("quantity only changed by the one receiving", afterQty === beforeQty + 5, `qty=${afterQty}`);
 
 // 6. Movement visible in history with received type.
-const { data: moves, error: movesErr } = await owner.from("stock_movement").select("movement_id, movement_type, quantity, supplier, purchase_cost, reference_number").eq("movement_id", movementId);
+// Phase 1 (M-3): direct stock_movement SELECT is revoked from client roles and
+// the read RPC deliberately withholds supplier/cost/reference. This local
+// tooling script therefore verifies receiving evidence through the local-only
+// service-role client (same pattern as scripts/demo-e2e.mjs); app code never
+// uses it.
+const admin = createClient(URL, SERVICE);
+const { data: moves, error: movesErr } = await admin.from("stock_movement").select("movement_id, movement_type, quantity, supplier, purchase_cost, reference_number").eq("movement_id", movementId);
 check("movement row stored", !movesErr && moves.length === 1 && moves[0].movement_type === "received" && moves[0].quantity === 5);
 
 // 7. Cashier denied.

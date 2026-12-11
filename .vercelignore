@@ -1,0 +1,15 @@
+# Paths that are not part of the Stockwise application build.
+# They stay in the repository and on disk; they are only kept out of the
+# Vercel source upload, so a Preview contains application code and nothing else.
+implementation-planning
+design-reference
+tests
+scripts
+connec
+.cloud-attachments
+.freebuff
+.mcp.json
+supabase/checks
+*.pdf
+.env
+.env.*

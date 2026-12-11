@@ -97,14 +97,23 @@ if (get2Error) fail("get_product after update", get2Error);
 if (Number(got2.selling_price) !== 13.0) fail("price edit not applied", got2);
 console.log(`update_product OK new price=${got2.selling_price}`);
 
-// 4. Synthetic stock setup via service role (create_product starts at 0 by
-// design D-8); then baseline read-back.
-const { error: stockSetupError } = await admin
-  .from("product")
-  .update({ recorded_quantity: 10 })
-  .eq("product_id", productId);
-if (stockSetupError) fail("seed synthetic stock", stockSetupError);
-console.log("synthetic stock seeded: recorded_quantity=10");
+// 4. Synthetic stock setup via the atomic receiving RPC (create_product
+// starts at 0 by design D-8). Direct `recorded_quantity` UPDATEs are
+// forbidden: every quantity change must be a stock movement so the recorded
+// quantity equals the signed movement sum. The +10 opening balance is
+// recorded truthfully as a received movement.
+const { data: seeded, error: seedError } = await owner.rpc("record_received_stock", {
+  p_product_id: productId,
+  p_quantity: 10,
+  p_supplier: "Synthetic Supplier",
+  p_purchase_cost: 8.0,
+  p_reference_number: `${runId}-opening`,
+  p_received_date: null,
+  p_client_reference: `${runId}-opening-receiving`,
+});
+if (seedError) fail("seed synthetic stock", seedError);
+if (!seeded || Number(seeded.recorded_quantity) !== 10) fail("seeded quantity wrong", seeded);
+console.log("synthetic stock seeded via record_received_stock: recorded_quantity=10");
 const { data: before, error: beforeError } = await admin
   .from("product")
   .select("recorded_quantity")

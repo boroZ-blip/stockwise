@@ -83,5 +83,10 @@ npm run test        # vitest run
   `requirePermission`) — a hidden UI control is never treated as security.
 - Business writes are reserved for atomic PostgreSQL functions; the browser does
   not perform multi-table writes.
+- Products always start with `recorded_quantity = 0` (`create_product` accepts
+  no quantity parameter; verified live for every role in Phase 0). Opening
+  stock increases quantity only through `record_received_stock`; no UI accepts
+  an initial quantity and no migration may relax the Phase C revokes on
+  `product` without a revision note.
 - Comments cite requirement ids (FR-/BR-/NFR-) or ERD/assumption ids (REL-, G-,
   Q-, P-, RA-) so decisions stay traceable to the approved baseline.
